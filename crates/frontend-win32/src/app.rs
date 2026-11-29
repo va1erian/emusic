@@ -76,6 +76,10 @@ const TABLE_MIN_HEIGHT: f32 = 160.0;
 /// DIP (#342).
 const MIDDLE_MIN_WIDTH: f32 = 320.0;
 
+/// The smallest saved client size, in logical points, restored at launch;
+/// anything smaller is a bad record and the default size is used instead.
+const MIN_RESTORED_SIZE: [f32; 2] = [200.0, 150.0];
+
 /// `VK_SPACE`, `winuser.h`: the bare-key binding a consuming control inserts
 /// as a character.
 const VK_SPACE: u16 = 0x20;
@@ -1992,6 +1996,10 @@ impl App for Win32App {
                 }
             }
             Msg::Quit => {
+                // An idle app may not have ticked since the last resize or
+                // move, so record the final geometry before saving.
+                record_window_geometry(ui, &mut self.shell.state);
+                self.record_viz_geometry();
                 self.shell.save_on_exit();
                 ui.close();
             }
@@ -2096,7 +2104,15 @@ fn show_keyboard_shortcuts(ui: &Ui<Msg>) {
 /// Applies the saved window geometry to the freshly created window, before it
 /// is first shown (#214), overriding the default centring. The saved values are
 /// logical points; the window's placement is in device pixels.
-fn apply_saved_geometry(ui: &Ui<Msg>, saved: WindowGeometry) {
+fn apply_saved_geometry(ui: &Ui<Msg>, mut saved: WindowGeometry) {
+    // A degenerate saved size (a config written while the window was
+    // minimized, before that was guarded against) keeps the default size.
+    if saved
+        .size
+        .is_some_and(|[w, h]| !(w >= MIN_RESTORED_SIZE[0] && h >= MIN_RESTORED_SIZE[1]))
+    {
+        saved.size = None;
+    }
     if saved.size.is_none() && saved.position.is_none() && !saved.maximized {
         return;
     }
@@ -2134,6 +2150,12 @@ fn apply_saved_geometry(ui: &Ui<Msg>, saved: WindowGeometry) {
 /// A maximized window records only the flag, keeping the last normal geometry.
 fn record_window_geometry(ui: &Ui<Msg>, state: &mut AppState) {
     let placement = ui.placement();
+    // A minimized window's client rect is 0x0, and it hides whether it was
+    // maximized underneath: keep the geometry recorded before it was
+    // minimized, or the next launch opens a 0x0 window.
+    if placement.show == ShowState::Minimized {
+        return;
+    }
     state.window.maximized = placement.show == ShowState::Maximized;
     if state.window.maximized {
         return;
@@ -2141,6 +2163,11 @@ fn record_window_geometry(ui: &Ui<Msg>, state: &mut AppState) {
     let scale = 1.0 / dpi_scale(ui.dpi());
     let normal = placement.normal;
     let client = ui.client_rect().size();
+    // An empty client area (e.g. a window already destroyed) is never a size
+    // worth restoring.
+    if client.width <= 0 || client.height <= 0 {
+        return;
+    }
     state.window.size = Some([client.width as f32 * scale, client.height as f32 * scale]);
     state.window.position = Some([normal.left as f32 * scale, normal.top as f32 * scale]);
 }
