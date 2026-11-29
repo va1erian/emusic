@@ -92,7 +92,9 @@ fn the_clock_follows_what_played() {
 
 #[test]
 fn a_pause_loses_and_repeats_nothing() {
-    let sink = sink();
+    // Real time: at 10x the ~1 s fixture is over ~70 ms after the 300 ms mark,
+    // and a slow CI runner (macOS) could reach its end before the pause landed.
+    let sink = MemorySink::new(8192, 2048, 1.0);
     let channel = channel(&sink, "cbr.mp3");
     channel.play(false).expect("play");
     wait_for(Duration::from_secs(5), "some playback", || {
