@@ -81,18 +81,27 @@ fn plays_the_whole_track_and_reports_its_end() {
 fn the_clock_follows_what_played() {
     let sink = MemorySink::new(8192, 2048, 1.0);
     let channel = channel(&sink, "two_tones.mp3");
+    let start = Instant::now();
     channel.play(false).expect("play");
     std::thread::sleep(Duration::from_millis(600));
     let position = channel.position().unwrap().as_secs_f64();
     let played = sink.recording().samples.len() as f64 / 2.0 / 44_100.0;
+    // Measured, not assumed: a loaded CI runner (macOS) oversleeps.
+    let elapsed = start.elapsed().as_secs_f64();
     // The clock is what reached the sink, not what was decoded ahead.
     assert!((position - played).abs() < 0.06, "{position} vs {played}");
-    assert!((0.3..0.7).contains(&position), "{position}");
+    // A real-time sink cannot have played more than the time that passed.
+    assert!(
+        (0.3..elapsed + 0.05).contains(&position),
+        "{position} after {elapsed}"
+    );
 }
 
 #[test]
 fn a_pause_loses_and_repeats_nothing() {
-    let sink = sink();
+    // Real time: at 10x the ~1 s fixture is over ~70 ms after the 300 ms mark,
+    // and a slow CI runner (macOS) could reach its end before the pause landed.
+    let sink = MemorySink::new(8192, 2048, 1.0);
     let channel = channel(&sink, "cbr.mp3");
     channel.play(false).expect("play");
     wait_for(Duration::from_secs(5), "some playback", || {
