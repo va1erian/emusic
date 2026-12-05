@@ -41,6 +41,7 @@ use win32ui::prelude::*;
 use win32ui::{Layout, dip};
 
 use crate::app::Msg;
+use crate::views::band::{LABEL_HEIGHT, centered_in};
 
 /// Height of a form row (label + field), in design units.
 pub(super) const ROW_HEIGHT: f32 = 28.0;
@@ -328,5 +329,9 @@ pub(super) fn radio_row<T: 'static, M: 'static>(group: &RadioGroup<T, M>) -> Lay
 
 /// Builds a "label: field" form row of the shared height.
 pub(super) fn labelled(label: &Label, field: LayoutItem) -> LayoutItem {
-    row![label.width(dip(LABEL_WIDTH)), field].height(dip(ROW_HEIGHT))
+    row![
+        centered_in(label, ROW_HEIGHT, LABEL_HEIGHT).width(dip(LABEL_WIDTH)),
+        field
+    ]
+    .height(dip(ROW_HEIGHT))
 }

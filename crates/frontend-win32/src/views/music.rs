@@ -13,10 +13,9 @@ use win32ui::prelude::*;
 use win32ui::{Button, Control, Label, LayoutItem, Menu, Rect, Result, Ui, dip, row};
 
 use crate::app::Msg;
+use crate::views::band::{BAND_HEIGHT, BUTTON_HEIGHT, LABEL_HEIGHT, centered};
 use crate::views::track_table::{TableMode, TrackView};
 
-/// Header row height, in device-independent pixels.
-const HEADER_HEIGHT: f32 = 28.0;
 /// Width of the "Shuffle all" button, in device-independent pixels.
 const SHUFFLE_BUTTON_WIDTH: f32 = 100.0;
 
@@ -55,10 +54,10 @@ impl MusicView {
     /// The header row: the visible track count and the "Shuffle all" button.
     pub fn header(&self) -> LayoutItem {
         row![
-            self.count_label.fill(1),
-            self.shuffle_button.width(dip(SHUFFLE_BUTTON_WIDTH)),
+            centered(&self.count_label, LABEL_HEIGHT).fill(1),
+            centered(&self.shuffle_button, BUTTON_HEIGHT).width(dip(SHUFFLE_BUTTON_WIDTH)),
         ]
-        .height(dip(HEADER_HEIGHT))
+        .height(dip(BAND_HEIGHT))
     }
 
     /// Shows or hides the header row and the table together.

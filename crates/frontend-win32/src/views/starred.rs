@@ -18,10 +18,8 @@ use win32ui::prelude::*;
 use win32ui::{Control, Label, Menu, column, dip};
 
 use crate::app::Msg;
+use crate::views::band::{BAND_HEIGHT, LABEL_HEIGHT, centered};
 use crate::views::track_table::{TableMode, TrackView};
-
-/// The header band height, in design units.
-const HEADER_HEIGHT: f32 = 26.0;
 
 /// The Win32 Starred view: the count header and the starred track table.
 pub struct StarredView {
@@ -129,7 +127,10 @@ impl StarredView {
 
     /// The count header above the track table.
     pub fn layout(&self) -> Layout {
-        column![self.header.height(dip(HEADER_HEIGHT)), self.table.fill(1)]
+        column![
+            centered(&self.header, LABEL_HEIGHT).height(dip(BAND_HEIGHT)),
+            self.table.fill(1),
+        ]
     }
 }
 

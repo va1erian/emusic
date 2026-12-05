@@ -20,11 +20,10 @@ use win32ui::prelude::*;
 use win32ui::{Button, Control, Label, Menu, Rect, column, dip, row};
 
 use crate::app::Msg;
+use crate::views::band::{BAND_HEIGHT, BUTTON_HEIGHT, LABEL_HEIGHT, centered};
 use crate::views::track_menu::track_context_menu;
 use crate::views::track_table::{TableMode, TrackView};
 
-/// Header row height, in device-independent pixels.
-const HEADER_HEIGHT: f32 = 30.0;
 /// Width of the header's action buttons, in device-independent pixels.
 const BUTTON_WIDTH: f32 = 92.0;
 
@@ -173,14 +172,14 @@ impl PlaylistView {
     /// The header row and the reorderable track table.
     pub fn layout(&self) -> Layout {
         let header = row![
-            self.name.fill(1),
-            self.count.width(dip(90.0)),
-            self.play.width(dip(BUTTON_WIDTH)),
-            self.shuffle.width(dip(BUTTON_WIDTH)),
-            self.export.width(dip(BUTTON_WIDTH)),
+            centered(&self.name, LABEL_HEIGHT).fill(1),
+            centered(&self.count, LABEL_HEIGHT).width(dip(90.0)),
+            centered(&self.play, BUTTON_HEIGHT).width(dip(BUTTON_WIDTH)),
+            centered(&self.shuffle, BUTTON_HEIGHT).width(dip(BUTTON_WIDTH)),
+            centered(&self.export, BUTTON_HEIGHT).width(dip(BUTTON_WIDTH)),
         ]
         .spacing(dip(8.0))
-        .height(dip(HEADER_HEIGHT));
+        .height(dip(BAND_HEIGHT));
         column![header, self.table.fill(1)]
     }
 }

@@ -7,6 +7,7 @@
 
 pub mod album_grid;
 pub mod artists;
+pub mod band;
 pub mod column_browser;
 pub mod folders;
 pub mod genres;
