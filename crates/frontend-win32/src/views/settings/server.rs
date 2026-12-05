@@ -14,6 +14,7 @@ use win32ui::prelude::*;
 use win32ui::{Button, CheckBox, Edit, Fill, ListView, Proxy, dip};
 
 use crate::app::Msg;
+use crate::views::band::{LABEL_HEIGHT, centered_in};
 
 use super::{FormRow, HEADING_HEIGHT, LABEL_WIDTH, ROW_HEIGHT, ScrollPanel, SettingsMsg};
 
@@ -133,7 +134,7 @@ impl ServerPage {
         let field = |label: &Label, control: LayoutItem| -> FormRow {
             (
                 row![
-                    label.width(dip(LABEL_WIDTH)),
+                    centered_in(label, FIELD_HEIGHT, LABEL_HEIGHT).width(dip(LABEL_WIDTH)),
                     Layout::row()
                         .spacing(dip(8.0))
                         .item(control)

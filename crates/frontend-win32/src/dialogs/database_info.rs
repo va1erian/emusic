@@ -11,11 +11,25 @@ use win32ui::{WindowSpec, dip, row};
 const LABEL_WIDTH: f32 = 120.0;
 /// Height of one field row, in design units.
 const ROW_HEIGHT: f32 = 24.0;
+/// Vertical gap between field rows, in design units.
+const ROW_SPACING: f32 = 4.0;
 /// The dialog's client size is fitted to its content, in design units.
 const MARGIN: f32 = 16.0;
 /// Approximate width of one value character, in design units.
-const CHAR_WIDTH: f32 = 7.0;
-const BASE_HEIGHT: f32 = 90.0;
+const CHAR_WIDTH: f32 = 8.0;
+/// Gap between the last field row and the button row, in design units.
+const BUTTON_GAP: f32 = 12.0;
+/// Height of the Rescan/Close buttons, in design units.
+const BUTTON_HEIGHT: f32 = 30.0;
+/// Widths of the Rescan and Close buttons, in design units.
+const RESCAN_WIDTH: f32 = 150.0;
+const CLOSE_WIDTH: f32 = 90.0;
+/// Extra client height below the buttons: the window's client area can come
+/// out a few pixels short of the requested size, which used to squeeze the
+/// button row.
+const BOTTOM_SLACK: f32 = 12.0;
+/// Narrowest client width, so the button row always fits.
+const MIN_WIDTH: f32 = 380.0;
 
 /// What the user chose in the dialog.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -42,7 +56,7 @@ impl DatabaseInfoDialog {
     fn new(ui: &mut Ui<Msg>, fields: &[(&'static str, String)], scanning: bool) -> Self {
         let mut labels = Vec::new();
         let mut layout = Layout::column()
-            .spacing(dip(4.0))
+            .spacing(dip(ROW_SPACING))
             .margins(Insets::all(dip(MARGIN)));
         for (name, value) in fields {
             let name = Label::new(ui, Rect::default(), name).expect("create field name label");
@@ -67,9 +81,13 @@ impl DatabaseInfoDialog {
             .on_click(|| Some(Msg::Close));
 
         layout = layout.item(
-            row![rescan.width(dip(150.0)), close.width(dip(90.0))]
-                .spacing(dip(8.0))
-                .height(dip(28.0)),
+            row![
+                rescan.width(dip(RESCAN_WIDTH)),
+                close.width(dip(CLOSE_WIDTH))
+            ]
+            .spacing(dip(8.0))
+            .margins(Insets::new(dip(0.0), dip(BUTTON_GAP), dip(0.0), dip(0.0)))
+            .height(dip(BUTTON_GAP + BUTTON_HEIGHT)),
         );
         ui.set_layout(layout);
         Self {
@@ -101,10 +119,23 @@ pub fn show<M: 'static>(ui: &Ui<M>, library: &dyn LibraryDataSource) -> Option<D
         .map(|(_, value)| value.chars().count())
         .max()
         .unwrap_or(0);
-    let width = 2.0 * MARGIN + LABEL_WIDTH + longest as f32 * CHAR_WIDTH;
-    let height = BASE_HEIGHT + ROW_HEIGHT * fields.len() as f32;
+    let width = (2.0 * MARGIN + LABEL_WIDTH + longest as f32 * CHAR_WIDTH).max(MIN_WIDTH);
+    let height = client_height(fields.len());
     ui.open_modal(
         WindowSpec::new("Database info").size(dip(width), dip(height)),
         move |ui| DatabaseInfoDialog::new(ui, &fields, scanning),
     )
+}
+
+/// The client height that fits `rows` field rows, the gap and the button row
+/// inside the margins (each row followed by the column's spacing), plus
+/// [`BOTTOM_SLACK`].
+fn client_height(rows: usize) -> f32 {
+    let rows = rows as f32;
+    2.0 * MARGIN
+        + rows * ROW_HEIGHT
+        + rows * ROW_SPACING
+        + BUTTON_GAP
+        + BUTTON_HEIGHT
+        + BOTTOM_SLACK
 }

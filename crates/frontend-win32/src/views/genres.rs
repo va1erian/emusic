@@ -17,10 +17,9 @@ use win32ui::prelude::*;
 use win32ui::{Control, Label, Layout, Menu, column, dip};
 
 use crate::app::Msg;
+use crate::views::band::{BAND_HEIGHT, LABEL_HEIGHT, centered};
 use crate::views::name_counts::{CountColumn, NameCountRow, NameCountsView};
 
-/// Height of the "N genres" label, in design units.
-const LABEL_HEIGHT: f32 = 20.0;
 /// Width of the track-count column, in design units.
 const COUNT_WIDTH: f32 = 72.0;
 /// The count columns, in display order.
@@ -107,7 +106,10 @@ impl GenresView {
 
     /// The "N genres" label above the virtual list.
     pub fn layout(&self) -> Layout {
-        column![self.label.height(dip(LABEL_HEIGHT)), self.rows.fill(1)]
+        column![
+            centered(&self.label, LABEL_HEIGHT).height(dip(BAND_HEIGHT)),
+            self.rows.fill(1),
+        ]
     }
 }
 

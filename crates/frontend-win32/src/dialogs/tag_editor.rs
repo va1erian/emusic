@@ -19,6 +19,7 @@ use win32ui::prelude::*;
 use win32ui::{WindowSpec, dip, row};
 
 use crate::app::Msg as AppMsg;
+use crate::views::band::{LABEL_HEIGHT, centered_in};
 
 /// The dialog's client width, in design units.
 const WIDTH: f32 = 560.0;
@@ -276,9 +277,12 @@ impl TagEditorDialog {
         let mut errors = self.error_rows.iter();
         for (index, (label, edit)) in self.labels.iter().zip(&self.edits).enumerate() {
             rows.push((
-                row![label.width(dip(LABEL_WIDTH)), edit.fill(1)]
-                    .spacing(dip(8.0))
-                    .height(dip(ROW_HEIGHT)),
+                row![
+                    centered_in(label, ROW_HEIGHT, LABEL_HEIGHT).width(dip(LABEL_WIDTH)),
+                    edit.fill(1)
+                ]
+                .spacing(dip(8.0))
+                .height(dip(ROW_HEIGHT)),
                 ROW_HEIGHT,
             ));
             if NUMERIC.contains(&index) {

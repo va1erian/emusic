@@ -25,13 +25,9 @@ use win32ui::{
 };
 
 use crate::app::Msg;
+use crate::views::band::{BAND_HEIGHT, BUTTON_HEIGHT, LABEL_HEIGHT, centered};
 use crate::views::track_table::ContextAction;
 
-/// The "N plays" / "Clear history" band height, in design units.
-const HEADER_HEIGHT: f32 = 28.0;
-/// Nominal control heights, used to centre the band's controls vertically.
-const LABEL_HEIGHT: f32 = 18.0;
-const BUTTON_HEIGHT: f32 = 24.0;
 /// Width of the "Clear history" button, in design units.
 const CLEAR_WIDTH: f32 = 110.0;
 /// Column widths for the history list, in design units.
@@ -366,7 +362,7 @@ impl HistoryView {
                 centered(&self.clear, BUTTON_HEIGHT).width(dip(CLEAR_WIDTH)),
             ]
             .spacing(dip(6.0))
-            .height(dip(HEADER_HEIGHT)),
+            .height(dip(BAND_HEIGHT)),
             self.list.fill(1),
         ]
     }
@@ -376,15 +372,6 @@ impl AsControl for HistoryView {
     fn control(&self) -> &Control {
         self.list.control()
     }
-}
-
-/// Wraps a band control so it is centred vertically in the [`HEADER_HEIGHT`]
-/// band: symmetric top/bottom margins shrink its area to `height`.
-fn centered(control: &impl AsControl, height: f32) -> Layout {
-    let pad = ((HEADER_HEIGHT - height) / 2.0).max(0.0);
-    Layout::row()
-        .item(control.fill(1))
-        .margins(Insets::new(dip(0.0), dip(pad), dip(0.0), dip(pad)))
 }
 
 /// Flattens the shared grouping into pre-formatted native rows, keeping only

@@ -27,6 +27,9 @@ use win32ui::prelude::*;
 use win32ui::{Button, ComboBox, Label, column, dip, row};
 
 use crate::app::Msg;
+use crate::views::band::{
+    BAND_HEIGHT, BUTTON_HEIGHT, COMBO_HEIGHT, LABEL_HEIGHT, SLIDER_HEIGHT, centered,
+};
 use crate::views::track_table::{ContextAction, column_id};
 
 mod thumbs;
@@ -36,25 +39,6 @@ mod tracks;
 use self::thumbs::ThumbState;
 use self::tile::{AlbumTile, TileModel};
 use self::tracks::TrackList;
-
-/// The toolbar band height, in design units.
-const TOOLBAR_HEIGHT: f32 = 34.0;
-/// Nominal control heights, used to centre each toolbar control vertically
-/// within the band.
-const LABEL_HEIGHT: f32 = 18.0;
-const COMBO_HEIGHT: f32 = 26.0;
-const SLIDER_HEIGHT: f32 = 28.0;
-const BUTTON_HEIGHT: f32 = 28.0;
-
-/// Wraps a toolbar control so it is centred vertically in the [`TOOLBAR_HEIGHT`]
-/// band: symmetric top/bottom margins shrink its area to `height`, and the
-/// control fills that area.
-fn centered(control: &impl AsControl, height: f32) -> Layout {
-    let pad = ((TOOLBAR_HEIGHT - height) / 2.0).max(0.0);
-    Layout::row()
-        .item(control.fill(1))
-        .margins(Insets::new(dip(0.0), dip(pad), dip(0.0), dip(pad)))
-}
 
 /// Everything the Albums view's controls can ask the app to do.
 pub enum AlbumMsg {
@@ -256,7 +240,7 @@ impl AlbumGridView {
                 centered(&self.close, BUTTON_HEIGHT).width(dip(104.0)),
             ]
             .spacing(dip(6.0))
-            .height(dip(TOOLBAR_HEIGHT)),
+            .height(dip(BAND_HEIGHT)),
             self.grid.fill(1),
             self.tracks.fill(1),
         ]

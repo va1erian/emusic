@@ -17,6 +17,7 @@ use win32ui::prelude::*;
 use win32ui::{Button, CheckBox, Edit};
 
 use crate::app::Msg;
+use crate::views::band::{LABEL_HEIGHT, centered_in};
 
 use super::super::{FormRow, LABEL_WIDTH, ROW_HEIGHT, SettingsMsg};
 
@@ -226,7 +227,7 @@ impl Form {
     pub(super) fn user_rows(&self) -> Vec<FormRow> {
         vec![(
             row![
-                self.user_label.width(dip(LABEL_WIDTH)),
+                centered_in(&self.user_label, ROW_HEIGHT, LABEL_HEIGHT).width(dip(LABEL_WIDTH)),
                 Layout::row()
                     .spacing(dip(8.0))
                     .item(self.user_edit.width(dip(FIELD_WIDTH)))
@@ -299,8 +300,8 @@ impl Form {
 fn slider_row(label: &Label, value: &Label, slider: LayoutItem) -> FormRow {
     (
         row![
-            label.width(dip(LABEL_WIDTH)),
-            value.width(dip(VALUE_WIDTH)),
+            centered_in(label, ROW_HEIGHT, LABEL_HEIGHT).width(dip(LABEL_WIDTH)),
+            centered_in(value, ROW_HEIGHT, LABEL_HEIGHT).width(dip(VALUE_WIDTH)),
             slider
         ]
         .height(dip(ROW_HEIGHT)),

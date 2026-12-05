@@ -19,10 +19,9 @@ use win32ui::{
 };
 
 use crate::app::Msg;
+use crate::views::band::{BAND_HEIGHT, CHECKBOX_HEIGHT, EDIT_HEIGHT, LABEL_HEIGHT, centered};
 use crate::views::projectm::PresetFiles;
 
-/// The filter/lock band height, in design units.
-const HEADER_HEIGHT: f32 = 30.0;
 /// Width of the lock toggle, in design units.
 const LOCK_WIDTH: f32 = 160.0;
 /// Width of the count label, in design units.
@@ -224,12 +223,12 @@ impl PresetBrowserView {
     pub fn layout(&self) -> Layout {
         column![
             row![
-                self.filter.fill(1),
-                self.lock.width(dip(LOCK_WIDTH)),
-                self.count.width(dip(COUNT_WIDTH)),
+                centered(&self.filter, EDIT_HEIGHT).fill(1),
+                centered(&self.lock, CHECKBOX_HEIGHT).width(dip(LOCK_WIDTH)),
+                centered(&self.count, LABEL_HEIGHT).width(dip(COUNT_WIDTH)),
             ]
             .spacing(dip(8.0))
-            .height(dip(HEADER_HEIGHT)),
+            .height(dip(BAND_HEIGHT)),
             self.list.fill(1),
         ]
     }
