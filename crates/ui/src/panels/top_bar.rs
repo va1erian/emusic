@@ -24,8 +24,15 @@ pub enum TopBarMsg {
     /// Seek to an absolute position. Ignored when the player cannot seek, so a
     /// frontend needn't check [`TopBar::seek_supported`] first.
     Seek(Duration),
-    /// Set the playback volume (clamped to `0.0 ..= 1.0`).
+    /// Set the playback volume (clamped to `0.0 ..= 1.0`), e.g. while the
+    /// volume slider is dragged.
     SetVolume(f32),
+    /// The volume slider settled on a value (end of a drag, or a keyboard
+    /// step). Settling at zero mutes: unmuting then returns to the volume the
+    /// drag started from rather than the last value passed on the way down.
+    CommitVolume(f32),
+    /// Mute, or unmute back to the latest non-zero volume.
+    ToggleMute,
     ToggleRepeat,
     ToggleShuffle,
     SetSearchQuery(String),
@@ -45,6 +52,11 @@ pub struct TopBar {
     repeat: RepeatMode,
     shuffle: bool,
     seek_supported: bool,
+    /// The volume [`TopBarMsg::ToggleMute`] unmutes to: the latest non-zero
+    /// volume the bar settled on.
+    restore_volume: f32,
+    /// The volume when the current slider drag began, while one is running.
+    drag_start: Option<f32>,
     revision: u64,
 }
 
@@ -58,6 +70,8 @@ impl Default for TopBar {
             repeat: RepeatMode::Off,
             shuffle: false,
             seek_supported: false,
+            restore_volume: 1.0,
+            drag_start: None,
             revision: 0,
         }
     }
@@ -76,6 +90,11 @@ impl TopBar {
         let repeat = player.repeat_mode();
         let shuffle = player.shuffle();
         let seek_supported = player.seek_supported();
+        // Volume changes from elsewhere (shortcuts, config) become the unmute
+        // target; a running drag records its own on commit.
+        if volume > 0.0 && self.drag_start.is_none() {
+            self.restore_volume = volume;
+        }
         if self.status == status
             && self.position == position
             && self.duration == duration
@@ -109,12 +128,41 @@ impl TopBar {
                 }
             }
             TopBarMsg::SetVolume(volume) => {
-                out.push(Command::PlayerSetVolume(volume.clamp(0.0, 1.0)));
+                self.drag_start.get_or_insert(self.volume);
+                self.set_volume(volume, out);
+            }
+            TopBarMsg::CommitVolume(volume) => {
+                let start = self.drag_start.take().unwrap_or(self.volume);
+                let volume = self.set_volume(volume, out);
+                if volume > 0.0 {
+                    self.restore_volume = volume;
+                } else if start > 0.0 {
+                    self.restore_volume = start;
+                }
+            }
+            TopBarMsg::ToggleMute => {
+                self.drag_start = None;
+                if self.is_muted() {
+                    self.set_volume(self.restore_volume, out);
+                } else {
+                    self.restore_volume = self.volume;
+                    self.set_volume(0.0, out);
+                }
             }
             TopBarMsg::ToggleRepeat => out.push(Command::PlayerToggleRepeat),
             TopBarMsg::ToggleShuffle => out.push(Command::PlayerToggleShuffle),
             TopBarMsg::SetSearchQuery(query) => out.push(Command::SetSearchQuery(query)),
         }
+    }
+
+    /// Clamps `volume`, applies it to the snapshot right away (so a second
+    /// intent before the next [`sync`](TopBar::sync) sees it) and queues the
+    /// player command. Returns the clamped value.
+    fn set_volume(&mut self, volume: f32, out: &mut Commands) -> f32 {
+        let volume = volume.clamp(0.0, 1.0);
+        self.volume = volume;
+        out.push(Command::PlayerSetVolume(volume));
+        volume
     }
 
     /// The revision counter, bumped whenever the displayed transport changes.
@@ -157,6 +205,11 @@ impl TopBar {
 
     pub fn volume(&self) -> f32 {
         self.volume
+    }
+
+    /// Whether the volume is at zero, so the frontend draws the mute glyph.
+    pub fn is_muted(&self) -> bool {
+        self.volume <= 0.0
     }
 
     /// Whether the current track can be seeked; when false the seek slider is
@@ -264,6 +317,71 @@ mod tests {
         assert_eq!(
             commands(TopBarMsg::SetVolume(-0.5), &mut top_bar),
             vec![Command::PlayerSetVolume(0.0)]
+        );
+    }
+
+    #[test]
+    fn mute_toggles_back_to_the_latest_volume() {
+        let mut top_bar = TopBar {
+            volume: 0.6,
+            ..TopBar::default()
+        };
+        assert_eq!(
+            commands(TopBarMsg::ToggleMute, &mut top_bar),
+            vec![Command::PlayerSetVolume(0.0)]
+        );
+        assert!(top_bar.is_muted());
+        assert_eq!(
+            commands(TopBarMsg::ToggleMute, &mut top_bar),
+            vec![Command::PlayerSetVolume(0.6)]
+        );
+        assert!(!top_bar.is_muted());
+    }
+
+    #[test]
+    fn sliding_to_zero_mutes_and_unmutes_to_the_drag_start() {
+        let mut top_bar = TopBar {
+            volume: 0.7,
+            ..TopBar::default()
+        };
+        for step in [0.5, 0.2, 0.01] {
+            commands(TopBarMsg::SetVolume(step), &mut top_bar);
+        }
+        commands(TopBarMsg::CommitVolume(0.0), &mut top_bar);
+        assert!(top_bar.is_muted());
+        assert_eq!(
+            commands(TopBarMsg::ToggleMute, &mut top_bar),
+            vec![Command::PlayerSetVolume(0.7)]
+        );
+    }
+
+    #[test]
+    fn a_settled_volume_becomes_the_unmute_target() {
+        let mut top_bar = TopBar {
+            volume: 0.9,
+            ..TopBar::default()
+        };
+        commands(TopBarMsg::SetVolume(0.3), &mut top_bar);
+        commands(TopBarMsg::CommitVolume(0.3), &mut top_bar);
+        commands(TopBarMsg::ToggleMute, &mut top_bar);
+        assert_eq!(
+            commands(TopBarMsg::ToggleMute, &mut top_bar),
+            vec![Command::PlayerSetVolume(0.3)]
+        );
+    }
+
+    #[test]
+    fn external_volume_changes_become_the_unmute_target() {
+        let mut player = MockPlayer::default();
+        let mut top_bar = TopBar::default();
+        player.set_volume(0.4);
+        top_bar.sync(&player);
+        player.set_volume(0.0);
+        top_bar.sync(&player);
+        assert!(top_bar.is_muted());
+        assert_eq!(
+            commands(TopBarMsg::ToggleMute, &mut top_bar),
+            vec![Command::PlayerSetVolume(0.4)]
         );
     }
 
