@@ -29,6 +29,8 @@ enum BarItem {
     Elapsed,
     Seek,
     Total,
+    /// The speaker button left of the volume slider: mutes / unmutes.
+    Mute,
     Volume,
     Visualizer,
     Search,
@@ -58,6 +60,10 @@ const CLEAR_SIZE_DIP: f32 = SEARCH_HEIGHT_DIP;
 /// Segoe Fluent Icons `E894`: the clear ("x") glyph, shown in the search box's
 /// clear button (win32ui's `Fluent` doesn't define it).
 const CLEAR_GLYPH: char = '\u{E894}';
+/// Segoe Fluent Icons `E767`: the speaker ("volume") glyph on the mute button.
+const VOLUME_GLYPH: char = '\u{E767}';
+/// Segoe Fluent Icons `E74F`: the crossed-out speaker shown while muted.
+const MUTE_GLYPH: char = '\u{E74F}';
 /// Segoe Fluent Icons `E8ED`: the "repeat one" glyph. win32ui's `Fluent` only
 /// defines `REPEAT` (`E8EE`, repeat-all), so the distinct one-track variant is
 /// a raw literal, like [`CLEAR_GLYPH`].
@@ -72,6 +78,8 @@ struct Signature {
     shuffle: bool,
     seek_supported: bool,
     has_duration: bool,
+    /// The bar has no glyph setter, so the mute button's face is structural.
+    muted: bool,
     visualizer: bool,
 }
 
@@ -115,6 +123,7 @@ impl TopBarView {
             shuffle: top_bar.shuffle(),
             seek_supported: top_bar.seek_supported(),
             has_duration: top_bar.duration_secs().is_some(),
+            muted: top_bar.is_muted(),
             visualizer,
         };
         if self.signature.as_ref() != Some(&signature) {
@@ -171,6 +180,16 @@ fn repeat_face(mode: RepeatMode) -> (char, &'static str, bool) {
     }
 }
 
+/// The mute button's glyph and tooltip: the button shows the current state
+/// (speaker or muted speaker), the tooltip what a click does.
+fn mute_face(muted: bool) -> (char, &'static str) {
+    if muted {
+        (MUTE_GLYPH, "Unmute")
+    } else {
+        (VOLUME_GLYPH, "Mute")
+    }
+}
+
 /// Builds the item list for the current structural state.
 fn items(
     top_bar: &TopBar,
@@ -192,6 +211,7 @@ fn items(
         .max(0.001);
 
     let (repeat_glyph, repeat_tip, repeat_checked) = repeat_face(signature.repeat);
+    let (mute_glyph, mute_tip) = mute_face(signature.muted);
 
     let mut items = vec![
         TopBarItem::icon_button(BarItem::Previous.id(), Fluent::PREVIOUS).tooltip("Previous"),
@@ -221,8 +241,10 @@ fn items(
             top_bar.total_text().unwrap_or_default(),
         ),
         TopBarItem::spacer(),
+        TopBarItem::icon_button(BarItem::Mute.id(), mute_glyph).tooltip(mute_tip),
         TopBarItem::slider(BarItem::Volume.id(), f64::from(top_bar.volume()), 0.0..=1.0)
-            .width(dip(VOLUME_WIDTH_DIP)),
+            .width(dip(VOLUME_WIDTH_DIP))
+            .tooltip("Volume"),
         TopBarItem::spacer(),
     ];
     if signature.visualizer {
@@ -272,6 +294,8 @@ pub fn to_message(event: TopBarEvent) -> Option<TopBarMsg> {
                 Some(TopBarMsg::Stop)
             } else if clicked == id(BarItem::Next) {
                 Some(TopBarMsg::Next)
+            } else if clicked == id(BarItem::Mute) {
+                Some(TopBarMsg::ToggleMute)
             } else if clicked == id(BarItem::ClearSearch) {
                 // Empties the query; `sync` then clears the native edit to match.
                 Some(TopBarMsg::SetSearchQuery(String::new()))
@@ -297,9 +321,11 @@ pub fn to_message(event: TopBarEvent) -> Option<TopBarMsg> {
                 None
             }
         }
-        // A commit is the same intent; applying it again is harmless (the model
-        // guards a non-seekable track).
-        TopBarEvent::SliderCommit { .. } => None,
+        // The volume commit settles the mute target (see
+        // `TopBarMsg::CommitVolume`); a seek commit repeats the last change.
+        TopBarEvent::SliderCommit { id: slider, value } => {
+            (slider == id(BarItem::Volume)).then_some(TopBarMsg::CommitVolume(value as f32))
+        }
     }
 }
 
@@ -318,6 +344,28 @@ mod tests {
         assert_eq!(click(BarItem::Stop), Some(TopBarMsg::Stop));
         assert_eq!(click(BarItem::Next), Some(TopBarMsg::Next));
         assert_eq!(click(BarItem::Repeat), None, "a toggle is not a click");
+    }
+
+    #[test]
+    fn mute_click_toggles_mute_and_its_face_shows_the_state() {
+        assert_eq!(click(BarItem::Mute), Some(TopBarMsg::ToggleMute));
+        assert_eq!(mute_face(false), (VOLUME_GLYPH, "Mute"));
+        assert_eq!(mute_face(true), (MUTE_GLYPH, "Unmute"));
+    }
+
+    #[test]
+    fn volume_commit_settles_the_volume_and_seek_commit_is_ignored() {
+        let commit = |item: BarItem, value| {
+            to_message(TopBarEvent::SliderCommit {
+                id: item.id(),
+                value,
+            })
+        };
+        assert_eq!(
+            commit(BarItem::Volume, 0.0),
+            Some(TopBarMsg::CommitVolume(0.0))
+        );
+        assert_eq!(commit(BarItem::Seek, 3.0), None);
     }
 
     #[test]
