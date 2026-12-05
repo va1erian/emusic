@@ -52,7 +52,7 @@ impl WidgetPair {
         let summary =
             Custom::new(ui, SummaryWidget::new())?.on_event(|event| Some(Msg::NowPlaying(event)));
         let summary = if scroll_summary {
-            scrollable_summary(ui.dpi(), summary)
+            scrollable_summary(summary)
         } else {
             summary
         };
@@ -169,14 +169,11 @@ fn entry_index(row: &QueueRow) -> usize {
 }
 
 /// Gives the summary a native vertical scrollbar sized to its full document,
-/// so a short sidebar can scroll the metadata and module block. The widget
-/// records the offset so its click hit-testing follows the scrolled content.
-fn scrollable_summary(dpi: u32, summary: Custom<SummaryWidget, Msg>) -> Custom<SummaryWidget, Msg> {
-    let widget = summary.widget();
-    let summary = summary.with_vscroll().on_scroll(move |offset| {
-        widget.borrow().set_scroll_offset(offset.to_px(dpi).value());
-        None
-    });
+/// so a short sidebar can scroll the metadata and module block. Hit-testing
+/// reads the host's live offset from the input context, never a cached copy:
+/// the host clamps its offset on resize without reporting it.
+fn scrollable_summary(summary: Custom<SummaryWidget, Msg>) -> Custom<SummaryWidget, Msg> {
+    let summary = summary.with_vscroll();
     summary.set_content_height(dip(super::summary::CONTENT_HEIGHT));
     summary
 }

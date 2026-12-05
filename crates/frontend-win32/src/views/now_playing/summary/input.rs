@@ -36,10 +36,10 @@ impl Hit {
 }
 
 /// The clickable region under a client point, if any. The regions are stored
-/// in document coordinates, so the current scroll offset is added to the
-/// viewport point before the lookup.
-fn hit(widget: &SummaryWidget, x: i32, y: i32) -> Option<Hit> {
-    let point = Point::new(x, y + widget.scroll_offset());
+/// in document coordinates, so the scroll host's live offset (`scroll_px`, zero
+/// without a scrollbar) is added to the viewport point before the lookup.
+fn hit(widget: &SummaryWidget, x: i32, y: i32, scroll_px: i32) -> Option<Hit> {
+    let point = Point::new(x, y + scroll_px);
     widget
         .hits
         .borrow()
@@ -50,9 +50,10 @@ fn hit(widget: &SummaryWidget, x: i32, y: i32) -> Option<Hit> {
 
 /// Handles one input event, emitting a [`SummaryEvent`] on a completed click.
 pub(super) fn handle(widget: &SummaryWidget, input: Input, cx: &mut WidgetCx<SummaryEvent>) {
+    let scroll_px = cx.scroll_offset_px();
     match input {
         Input::MouseMove { x, y, .. } => {
-            let hit = hit(widget, x, y);
+            let hit = hit(widget, x, y, scroll_px);
             if hit != widget.hot.get() {
                 widget.hot.set(hit);
                 cx.invalidate();
@@ -68,14 +69,14 @@ pub(super) fn handle(widget: &SummaryWidget, input: Input, cx: &mut WidgetCx<Sum
             y,
             button: MouseButton::Left,
             ..
-        } => widget.pressed.set(hit(widget, x, y)),
+        } => widget.pressed.set(hit(widget, x, y, scroll_px)),
         Input::MouseUp {
             x,
             y,
             button: MouseButton::Left,
             ..
         } => {
-            let hit = hit(widget, x, y);
+            let hit = hit(widget, x, y, scroll_px);
             if hit.is_some()
                 && hit == widget.pressed.take()
                 && let Some(hit) = hit

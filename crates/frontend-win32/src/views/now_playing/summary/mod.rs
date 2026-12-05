@@ -197,10 +197,6 @@ pub(super) struct SummaryWidget {
     hits: RefCell<Vec<(Rect, Hit)>>,
     hot: Cell<Option<Hit>>,
     pressed: Cell<Option<Hit>>,
-    /// The current vertical scroll offset in device pixels, when the summary
-    /// is hosted with a scrollbar. Hit-testing adds it to the viewport point
-    /// so a scrolled click still lands on the region it was drawn in.
-    scroll: Cell<i32>,
     fonts: RefCell<Fonts>,
 }
 
@@ -213,20 +209,8 @@ impl SummaryWidget {
             hits: RefCell::new(Vec::new()),
             hot: Cell::new(None),
             pressed: Cell::new(None),
-            scroll: Cell::new(0),
             fonts: RefCell::new(Fonts::from_metrics(crate::appearance::metrics())),
         }
-    }
-
-    /// Records the scroll offset (device pixels) reported by the host
-    /// scrollbar, so input hit-testing follows the scrolled content.
-    pub(super) fn set_scroll_offset(&self, offset_px: i32) {
-        self.scroll.set(offset_px);
-    }
-
-    /// The current scroll offset, in device pixels.
-    pub(super) fn scroll_offset(&self) -> i32 {
-        self.scroll.get()
     }
 
     /// Rebuilds the summary's fonts from new appearance metrics (#309). New
