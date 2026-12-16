@@ -1,11 +1,13 @@
 //! Win32 top transport bar (#108): the shared `TopBar` model rendered on
 //! win32ui's top band (`MaterialTopBar`), with a native `Edit` search box in a
-//! `Native` slot.
+//! `Native` slot. For every seekable track of known length the seek slider is
+//! drawn as the track's waveform overview (win32ui's waveform slider face).
 //!
 //! All state, formatting and transport intents come from
 //! [`emusic_ui::panels::top_bar::TopBar`]; this view only draws it and maps the
 //! band's events back onto that model (see [`to_message`]).
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use emusic_ui::panels::top_bar::{TopBar, TopBarMsg};
@@ -78,6 +80,10 @@ struct Signature {
     shuffle: bool,
     seek_supported: bool,
     has_duration: bool,
+    /// Whether the seek slider is drawn as a waveform: it is turned on, the
+    /// track can seek and its length is known. The overview itself may still
+    /// be decoding.
+    waveform: bool,
     /// The bar has no glyph setter, so the mute button's face is structural.
     muted: bool,
     visualizer: bool,
@@ -90,6 +96,9 @@ pub struct TopBarView {
     search: Edit<Msg>,
     /// The spectrum / oscilloscope strip left of the search box.
     visualizer: VisualizerView,
+    /// The flat overview drawn until the track's is decoded: one shared
+    /// allocation, so handing it to the bar every frame is a cheap no-op.
+    no_waveform: Arc<[f32]>,
     signature: Option<Signature>,
 }
 
@@ -111,29 +120,41 @@ impl TopBarView {
             bar,
             search,
             visualizer,
+            no_waveform: Arc::from([]),
             signature: None,
         })
     }
 
     /// Pushes the model into the band and mirrors the search query.
-    pub fn sync(&mut self, top_bar: &TopBar, search_query: &str, visualizer: bool) {
+    /// `waveform` is the user's setting: off, the plain slider stays.
+    pub fn sync(&mut self, top_bar: &TopBar, search_query: &str, visualizer: bool, waveform: bool) {
         let signature = Signature {
             playing: top_bar.is_playing(),
             repeat: top_bar.repeat(),
             shuffle: top_bar.shuffle(),
             seek_supported: top_bar.seek_supported(),
             has_duration: top_bar.duration_secs().is_some(),
+            waveform: waveform && top_bar.seek_supported() && top_bar.duration_secs().is_some(),
             muted: top_bar.is_muted(),
             visualizer,
         };
         if self.signature.as_ref() != Some(&signature) {
             self.visualizer.set_visible(visualizer);
+            let children = Children {
+                search: &self.search,
+                visualizer: &self.visualizer,
+            };
+            let waveform = signature.waveform.then(|| self.waveform(top_bar));
             self.bar
-                .set_items(items(top_bar, &signature, &self.search, &self.visualizer));
+                .set_items(items(top_bar, &signature, &children, waveform));
             self.signature = Some(signature);
         }
 
         // Cheap per-frame updates (no list rebuild).
+        if self.signature.as_ref().is_some_and(|s| s.waveform) {
+            self.bar
+                .set_waveform(BarItem::Seek.id(), self.waveform(top_bar));
+        }
         self.bar
             .set_value(BarItem::Seek.id(), top_bar.position_secs());
         self.bar
@@ -156,6 +177,11 @@ impl TopBarView {
         if self.search.text() != search_query {
             self.search.set_text(search_query);
         }
+    }
+
+    /// The overview to draw: the track's once decoded, else a flat line.
+    fn waveform(&self, top_bar: &TopBar) -> Arc<[f32]> {
+        Arc::clone(top_bar.waveform().unwrap_or(&self.no_waveform))
     }
 
     /// Focuses the search box and selects its text, for the Ctrl+F shortcut.
@@ -190,18 +216,15 @@ fn mute_face(muted: bool) -> (char, &'static str) {
     }
 }
 
-/// Builds the item list for the current structural state.
-fn items(
-    top_bar: &TopBar,
-    signature: &Signature,
-    search: &Edit<Msg>,
-    visualizer: &VisualizerView,
-) -> Vec<TopBarItem> {
-    let (play_glyph, play_tip) = if signature.playing {
-        (Fluent::PAUSE, "Pause")
-    } else {
-        (Fluent::PLAY, "Play")
-    };
+/// The app-owned child windows the bar hosts in its native slots.
+struct Children<'a> {
+    search: &'a Edit<Msg>,
+    visualizer: &'a VisualizerView,
+}
+
+/// The seek slider, drawn as `waveform` when given (a seekable track of known
+/// length), and disabled when the track can't seek.
+fn seek_item(top_bar: &TopBar, signature: &Signature, waveform: Option<Arc<[f32]>>) -> TopBarItem {
     // Without a known duration a nominal range keeps the (disabled) thumb from
     // collapsing; the position is still shown by the elapsed label.
     let position = top_bar.position_secs();
@@ -209,7 +232,30 @@ fn items(
         .duration_secs()
         .unwrap_or(position.max(1.0))
         .max(0.001);
+    let slider = TopBarItem::slider(BarItem::Seek.id(), position, 0.0..=range_end)
+        .expand(true)
+        .enabled(signature.seek_supported);
+    match waveform {
+        Some(peaks) => slider
+            .waveform(peaks)
+            .tooltip("Seek (click or drag the waveform)"),
+        None if signature.seek_supported => slider.tooltip("Seek"),
+        None => slider.tooltip("Seeking isn't available for this track"),
+    }
+}
 
+/// Builds the item list for the current structural state.
+fn items(
+    top_bar: &TopBar,
+    signature: &Signature,
+    children: &Children<'_>,
+    waveform: Option<Arc<[f32]>>,
+) -> Vec<TopBarItem> {
+    let (play_glyph, play_tip) = if signature.playing {
+        (Fluent::PAUSE, "Pause")
+    } else {
+        (Fluent::PLAY, "Play")
+    };
     let (repeat_glyph, repeat_tip, repeat_checked) = repeat_face(signature.repeat);
     let (mute_glyph, mute_tip) = mute_face(signature.muted);
 
@@ -228,14 +274,7 @@ fn items(
             .checked(signature.shuffle),
         TopBarItem::spacer(),
         TopBarItem::label(BarItem::Elapsed.id(), top_bar.elapsed_text()),
-        TopBarItem::slider(BarItem::Seek.id(), position, 0.0..=range_end)
-            .expand(true)
-            .enabled(signature.seek_supported)
-            .tooltip(if signature.seek_supported {
-                "Seek"
-            } else {
-                "Seeking isn't available for this track"
-            }),
+        seek_item(top_bar, signature, waveform),
         TopBarItem::label(
             BarItem::Total.id(),
             top_bar.total_text().unwrap_or_default(),
@@ -251,7 +290,7 @@ fn items(
         items.push(
             TopBarItem::native(BarItem::Visualizer.id(), dip(visualizer::WIDTH))
                 .height(dip(visualizer::HEIGHT))
-                .child(visualizer)
+                .child(children.visualizer)
                 .tooltip("Visualizer (click to change mode)"),
         );
         items.push(TopBarItem::spacer());
@@ -259,7 +298,7 @@ fn items(
     items.push(
         TopBarItem::native(BarItem::Search.id(), dip(SEARCH_WIDTH_DIP))
             .height(dip(SEARCH_HEIGHT_DIP))
-            .child(search)
+            .child(children.search)
             .tooltip("Search library"),
     );
     // Always present, so appearing/disappearing never shifts the layout; it
@@ -312,19 +351,22 @@ pub fn to_message(event: TopBarEvent) -> Option<TopBarMsg> {
                 None
             }
         }
+        // A seek drag only moves the drawn position; the seek happens once, on
+        // release (or a keyboard step), so a drag doesn't flood the player
+        // with seeks (each re-buffers, which stutters on a network share).
         TopBarEvent::SliderChange { id: slider, value } => {
+            (slider == id(BarItem::Volume)).then_some(TopBarMsg::SetVolume(value as f32))
+        }
+        // The volume commit settles the mute target (see
+        // `TopBarMsg::CommitVolume`).
+        TopBarEvent::SliderCommit { id: slider, value } => {
             if slider == id(BarItem::Seek) {
                 Some(TopBarMsg::Seek(Duration::from_secs_f64(value)))
             } else if slider == id(BarItem::Volume) {
-                Some(TopBarMsg::SetVolume(value as f32))
+                Some(TopBarMsg::CommitVolume(value as f32))
             } else {
                 None
             }
-        }
-        // The volume commit settles the mute target (see
-        // `TopBarMsg::CommitVolume`); a seek commit repeats the last change.
-        TopBarEvent::SliderCommit { id: slider, value } => {
-            (slider == id(BarItem::Volume)).then_some(TopBarMsg::CommitVolume(value as f32))
         }
     }
 }
@@ -354,7 +396,7 @@ mod tests {
     }
 
     #[test]
-    fn volume_commit_settles_the_volume_and_seek_commit_is_ignored() {
+    fn commits_settle_the_volume_and_seek() {
         let commit = |item: BarItem, value| {
             to_message(TopBarEvent::SliderCommit {
                 id: item.id(),
@@ -365,7 +407,10 @@ mod tests {
             commit(BarItem::Volume, 0.0),
             Some(TopBarMsg::CommitVolume(0.0))
         );
-        assert_eq!(commit(BarItem::Seek, 3.0), None);
+        assert_eq!(
+            commit(BarItem::Seek, 3.0),
+            Some(TopBarMsg::Seek(Duration::from_secs(3)))
+        );
     }
 
     #[test]
@@ -413,7 +458,7 @@ mod tests {
     }
 
     #[test]
-    fn slider_changes_map_to_seek_and_volume() {
+    fn slider_changes_map_to_volume_but_not_seek() {
         let change = |item: BarItem, value| {
             to_message(TopBarEvent::SliderChange {
                 id: item.id(),
@@ -422,7 +467,8 @@ mod tests {
         };
         assert_eq!(
             change(BarItem::Seek, 12.0),
-            Some(TopBarMsg::Seek(Duration::from_secs(12)))
+            None,
+            "a seek waits for release"
         );
         assert_eq!(
             change(BarItem::Volume, 0.4),

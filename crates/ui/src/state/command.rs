@@ -199,6 +199,9 @@ pub enum Command {
     /// Set the SID fallback play length, in seconds (#192), applied to the
     /// player and persisted.
     SetSidFallbackSecs(u32),
+    /// Turn the transport bar's waveform seek strip on or off (the player
+    /// decodes each track a second time for it), applied live and persisted.
+    SetWaveformSeek(bool),
 }
 
 impl Command {

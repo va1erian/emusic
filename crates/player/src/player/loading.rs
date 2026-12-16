@@ -134,6 +134,7 @@ impl Player {
                     duration,
                     capabilities,
                 });
+                self.request_overview(&path);
                 self.last_tick = play.then(Instant::now);
                 self.set_state(if play {
                     PlaybackState::Playing

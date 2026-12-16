@@ -4,12 +4,14 @@
 //! no BASS.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use emusic_player::{
     ExplicitQueueSnapshot, QueueSnapshot, RepeatMode as PlayerRepeatMode, ShuffleSnapshot,
 };
 
+use super::waveform::mock_waveform;
 use crate::library_api::TrackInfo;
 use crate::player_api::{
     ModuleInfo, NowPlayingInfo, PlaybackStatus, PlayerApi, QueueEntry, RepeatMode, SubsongInfo,
@@ -72,6 +74,8 @@ pub struct MockPlayer {
     shuffle_scope: Option<String>,
     /// Transient status line shown in the status bar.
     status_message: Option<String>,
+    /// Synthetic waveform overview of the loaded track.
+    waveform: Option<Arc<[f32]>>,
 }
 
 impl MockPlayer {
@@ -93,6 +97,7 @@ impl MockPlayer {
             position: Duration::from_secs(76).min(track.duration),
             module_info: tracker_module_info(&track.path, &track.title, Duration::ZERO),
             subsong: mock_subsong(&track.path),
+            waveform: Some(mock_waveform(&track.path)),
             queue: vec![
                 QueueEntry {
                     title: "Iron Garden".to_string(),
@@ -132,6 +137,7 @@ impl MockPlayer {
         self.position = position;
         self.module_info = tracker_module_info(&path, &title, position);
         self.subsong = mock_subsong(&path);
+        self.waveform = Some(mock_waveform(&path));
     }
 }
 
@@ -153,6 +159,7 @@ impl Default for MockPlayer {
             phase: 0.0,
             shuffle_scope: None,
             status_message: None,
+            waveform: None,
         }
     }
 }
@@ -243,6 +250,10 @@ impl PlayerApi for MockPlayer {
 
     fn samples(&self) -> Vec<f32> {
         self.samples.to_vec()
+    }
+
+    fn waveform(&self) -> Option<Arc<[f32]>> {
+        self.waveform.clone()
     }
 
     fn play_pause(&mut self) {

@@ -904,6 +904,7 @@ impl Win32App {
                 &state.top_bar,
                 &state.search_query,
                 state.visualizer_enabled,
+                state.waveform_seek,
             );
             if state.visualizer_enabled {
                 top_bar.feed_visualizer(state.visualizer, self.shell.player.as_ref());

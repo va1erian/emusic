@@ -141,6 +141,10 @@ pub struct AppState {
     ///
     /// [`Config::capture`]: crate::config::Config::capture
     pub autoplay_on_restore: bool,
+    /// Whether the transport bar shows the waveform seek strip (on by
+    /// default); off, it shows the plain slider and the player skips the
+    /// second decode. Mirrored from [`crate::config::Config`].
+    pub waveform_seek: bool,
     /// Last known window geometry (#214), recorded by the frontend and
     /// applied when it builds the window on the next launch.
     pub window: WindowGeometry,
@@ -238,6 +242,7 @@ impl Default for AppState {
             settings_tab: SettingsTab::default(),
             resume_playback: true,
             autoplay_on_restore: false,
+            waveform_seek: true,
             window: WindowGeometry::default(),
             viz_window: WindowGeometry::default(),
             visualizer_enabled: false,
@@ -353,6 +358,7 @@ impl AppState {
             }
             Command::SetSonglengthsPath(path) => self.songlengths_path = path.clone(),
             Command::SetSidFallbackSecs(secs) => self.sid_fallback_secs = (*secs).max(1),
+            Command::SetWaveformSeek(on) => self.waveform_seek = *on,
             _ => {}
         }
     }
