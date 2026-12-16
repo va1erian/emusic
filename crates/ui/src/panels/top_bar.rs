@@ -1,7 +1,7 @@
 //! Top transport bar model (#104): the live transport snapshot plus the
 //! intents of the prev/play-pause/stop/next buttons, the repeat and shuffle
-//! toggles, the seek slider (or the waveform seek strip a frontend draws from
-//! the track's overview), the volume slider, and the search box.
+//! toggles, the seek slider (which a frontend may draw as the track's
+//! waveform overview), the volume slider, and the search box.
 //!
 //! All state and display logic live here; the app owns the widgets and
 //! maps their events to [`TopBarMsg`]. The search *text* stays in
@@ -26,10 +26,6 @@ pub enum TopBarMsg {
     /// Seek to an absolute position. Ignored when the player cannot seek, so a
     /// frontend needn't check [`TopBar::seek_supported`] first.
     Seek(Duration),
-    /// Seek to a fraction (`0.0..=1.0`, clamped) of the track's length, from
-    /// a click or drag on the waveform strip. Ignored when the player cannot
-    /// seek or the length is unknown.
-    SeekFraction(f64),
     /// Set the playback volume (clamped to `0.0 ..= 1.0`), e.g. while the
     /// volume slider is dragged.
     SetVolume(f32),
@@ -139,15 +135,6 @@ impl TopBar {
                     out.push(Command::PlayerSeek(position));
                 }
             }
-            TopBarMsg::SeekFraction(fraction) => {
-                if self.seek_supported
-                    && let Some(duration) = self.duration
-                {
-                    out.push(Command::PlayerSeek(
-                        duration.mul_f64(fraction.clamp(0.0, 1.0)),
-                    ));
-                }
-            }
             TopBarMsg::SetVolume(volume) => {
                 self.drag_start.get_or_insert(self.volume);
                 self.set_volume(volume, out);
@@ -240,18 +227,9 @@ impl TopBar {
     }
 
     /// The loaded track's waveform overview (see
-    /// [`PlayerApi::waveform`]), once decoded, for the waveform seek strip.
+    /// [`PlayerApi::waveform`]), once decoded, for a waveform seek bar.
     pub fn waveform(&self) -> Option<&Arc<[f32]>> {
         self.waveform.as_ref()
-    }
-
-    /// How far through the track playback is (`0.0..=1.0`), for the
-    /// waveform strip's played highlight; `0.0` when the length is unknown.
-    pub fn played_fraction(&self) -> f64 {
-        match self.duration_secs() {
-            Some(total) if total > 0.0 => (self.position_secs() / total).clamp(0.0, 1.0),
-            _ => 0.0,
-        }
     }
 
     /// The elapsed-time label (`m:ss`).
@@ -355,30 +333,7 @@ mod tests {
     }
 
     #[test]
-    fn seek_fraction_scales_the_track_length() {
-        let mut top_bar = TopBar {
-            seek_supported: true,
-            duration: Some(Duration::from_secs(200)),
-            ..TopBar::default()
-        };
-        assert_eq!(
-            commands(TopBarMsg::SeekFraction(0.25), &mut top_bar),
-            vec![Command::PlayerSeek(Duration::from_secs(50))]
-        );
-        assert_eq!(
-            commands(TopBarMsg::SeekFraction(1.5), &mut top_bar),
-            vec![Command::PlayerSeek(Duration::from_secs(200))]
-        );
-
-        top_bar.duration = None;
-        assert!(commands(TopBarMsg::SeekFraction(0.5), &mut top_bar).is_empty());
-        top_bar.duration = Some(Duration::from_secs(200));
-        top_bar.seek_supported = false;
-        assert!(commands(TopBarMsg::SeekFraction(0.5), &mut top_bar).is_empty());
-    }
-
-    #[test]
-    fn waveform_and_played_fraction_follow_the_player() {
+    fn waveform_follows_the_player() {
         let track = crate::library_api::TrackInfo {
             path: "demo.flac".into(),
             duration: Duration::from_secs(152),
@@ -387,11 +342,9 @@ mod tests {
         let player = MockPlayer::playing_demo(&track);
         let mut top_bar = TopBar::default();
         assert!(top_bar.waveform().is_none());
-        assert_eq!(top_bar.played_fraction(), 0.0);
         top_bar.sync(&player);
         let revision = top_bar.revision();
         assert!(top_bar.waveform().is_some());
-        assert_eq!(top_bar.played_fraction(), 0.5);
         top_bar.sync(&player);
         assert_eq!(
             top_bar.revision(),
