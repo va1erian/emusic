@@ -1,0 +1,74 @@
+name: WinUI spike measurements
+
+# Measures the WinUI 3 frontend spike against the native and canvas builds on
+# the same runner (docs/winui3-frontend.md). Manual, or on pushes that touch
+# the spike; it never gates a PR.
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - crates/winui/**
+      - crates/frontend-winui/**
+      - scripts/winui/**
+      - .github/workflows/winui-spike.yml
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  WINAPPSDK_VERSION: "2.7.2"
+
+jobs:
+  measure:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: "false"
+
+      - name: Install the Windows App Runtime framework package
+        shell: pwsh
+        run: |
+          $v = $env:WINAPPSDK_VERSION
+          $pkg = "$env:RUNNER_TEMP\runtime.zip"
+          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/microsoft.windowsappsdk.runtime/$v/microsoft.windowsappsdk.runtime.$v.nupkg" -OutFile $pkg
+          Expand-Archive $pkg "$env:RUNNER_TEMP\runtime" -Force
+          $msix = "$env:RUNNER_TEMP\runtime\tools\MSIX\win10-x64\Microsoft.WindowsAppRuntime.2.msix"
+          "Framework MSIX: {0:N1} MiB" -f ((Get-Item $msix).Length / 1MB) | Tee-Object -Append "$env:RUNNER_TEMP\runtime.txt"
+          Add-AppxPackage -Path $msix
+          $fw = Get-AppxPackage -Name 'Microsoft.WindowsAppRuntime.2' | Select-Object -First 1
+          $bytes = (Get-ChildItem $fw.InstallLocation -Recurse -File | Measure-Object Length -Sum).Sum
+          "Installed: $($fw.PackageFullName), {0:N1} MiB on disk" -f ($bytes / 1MB) | Tee-Object -Append "$env:RUNNER_TEMP\runtime.txt"
+          [Environment]::OSVersion.VersionString | Tee-Object -Append "$env:RUNNER_TEMP\runtime.txt"
+
+      - name: Build native, canvas and WinUI (release-small)
+        shell: pwsh
+        run: |
+          $builds = [ordered]@{ native = @(); canvas = @('--features', 'portable'); winui = @('--features', 'winui') }
+          foreach ($name in $builds.Keys) {
+            cargo build -p emusic --profile release-small @($builds[$name])
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            New-Item -ItemType Directory -Force "out\$name" | Out-Null
+            Copy-Item target\release-small\emusic.exe "out\$name\emusic.exe"
+          }
+
+      - name: Measure
+        shell: pwsh
+        run: |
+          scripts\winui\measure.ps1 -Exe @{ native = 'out\native\emusic.exe'; canvas = 'out\canvas\emusic.exe'; winui = 'out\winui\emusic.exe' } -Out out\results
+          Copy-Item "$env:RUNNER_TEMP\runtime.txt" out\results\
+          "## WinUI spike measurements`n" >> $env:GITHUB_STEP_SUMMARY
+          Get-Content out\results\results.md >> $env:GITHUB_STEP_SUMMARY
+          "`n" >> $env:GITHUB_STEP_SUMMARY
+          Get-Content out\results\runtime.txt >> $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: winui-spike
+          path: |
+            out/results
+            out/*/emusic.exe

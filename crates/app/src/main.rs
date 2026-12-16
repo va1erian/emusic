@@ -19,13 +19,16 @@ use emusic_ui::startup::{RunFn, Startup};
 use emusic_ui::waker::WakerSlot;
 
 // Frontend selection is exhaustive by construction: the native renderer on
-// Windows (unless the `portable` feature opts into the portable one) and the
-// portable renderer everywhere else. The `FRONTEND` constant below is a
-// compile-time check that whichever was selected matches the contract.
+// Windows (unless the `portable` feature opts into the portable one, or the
+// `winui` spike feature into the WinUI 3 one) and the portable renderer
+// everywhere else. The `FRONTEND` constant below is a compile-time check that
+// whichever was selected matches the contract.
 #[cfg(any(not(windows), feature = "portable"))]
 use emusic_frontend_portable as frontend;
-#[cfg(all(windows, not(feature = "portable")))]
+#[cfg(all(windows, not(feature = "portable"), not(feature = "winui")))]
 use emusic_frontend_win32 as frontend;
+#[cfg(all(windows, not(feature = "portable"), feature = "winui"))]
+use emusic_frontend_winui as frontend;
 
 /// The selected frontend's entry point, checked against the shared contract.
 const FRONTEND: RunFn = frontend::run;

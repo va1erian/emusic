@@ -30,6 +30,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 [target.'cfg(windows)'.dependencies]
 emusic-frontend-win32 = { path = "../frontend-win32" }
 emusic-frontend-portable = { path = "../frontend-portable", optional = true }
+emusic-frontend-winui = { path = "../frontend-winui", optional = true }
 png = { version = "0.18", optional = true }
 win32ui = { git = "https://github.com/va1erian/win32ui", branch = "main", optional = true }
 winshell = { path = "../winshell" }
@@ -42,6 +43,9 @@ emusic-frontend-portable = { path = "../frontend-portable" }
 # portable frontend (xui's software canvas backend) and run it instead of the
 # native one.
 portable = ["dep:emusic-frontend-portable"]
+# Spike (docs/winui3-frontend.md): run the WinUI 3 frontend instead of the
+# native one. Needs the Windows App Runtime 2.x installed to start.
+winui = ["dep:emusic-frontend-winui"]
 # The headless screenshot tool (`emusic-shot`, #118). Off by default so the PNG
 # encoder and the WinRT capture bindings never enter the real binary's tree.
 shot = ["dep:png", "dep:win32ui", "win32ui/wgc"]
