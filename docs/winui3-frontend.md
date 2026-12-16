@@ -198,8 +198,12 @@ playing), sampled 30 s after start, median of 3 runs. Two runs agreed within
 | **WinUI spike** | **5.89 MiB** | 0.13 s | **103.5 MiB** | **50.4 MiB** | 27 | 101 |
 
 Plus, for WinUI only, the **Windows App Runtime 2.7.2 framework package**:
-a 48.1 MiB MSIX download, **120.1 MiB installed**. It is shared machine-wide,
-but no Windows ships it, so the emusic installer would have to install it.
+a 48.1 MiB MSIX download, **120.1 MiB installed**. It is shared machine-wide.
+Windows does not guarantee it: many Windows 11 machines already have 1.x
+runtimes (pulled in by Store apps, and some builds carry an OS-serviced
+`WindowsAppRuntime.CBS` package for inbox apps), but there is no documented
+inbox 2.x, and the Server 2025 runner had none. So the emusic installer has to
+install it, or check for it (`Get-AppxPackage Microsoft.WindowsAppRuntime*`).
 
 ![The WinUI spike on --mock (half size)](../crates/frontend-winui/docs/spike-mock.png)
 
