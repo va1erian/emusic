@@ -84,3 +84,6 @@ See AGENTS.md's "UI changes" section for the full screenshot workflow.
    `cfg`/feature ladder in `crates/app/src/main.rs`.
 3. Keep it thin: logic and state live in `emusic-ui`; only views and OS services
    belong in the frontend.
+
+A possible third, WinUI 3 frontend is explored (not planned) in
+[winui3-frontend.md](winui3-frontend.md).
