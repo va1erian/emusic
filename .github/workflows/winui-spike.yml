@@ -65,6 +65,29 @@ jobs:
           "`n" >> $env:GITHUB_STEP_SUMMARY
           Get-Content out\results\runtime.txt >> $env:GITHUB_STEP_SUMMARY
 
+      # The artifact is the record; this also puts the first sample's logs and
+      # a half-size screenshot (base64 PNG) into the job log, for readers that
+      # can fetch logs but not artifacts.
+      - name: Echo logs and screenshots
+        if: always()
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          foreach ($label in 'native', 'canvas', 'winui') {
+            "::group::$label log"
+            Get-Content "out\results\$label-1.log" -Tail 40 -ErrorAction SilentlyContinue
+            "::endgroup::"
+            $png = "out\results\$label.png"
+            if (-not (Test-Path $png)) { "no screenshot for $label"; continue }
+            $src = [System.Drawing.Image]::FromFile((Resolve-Path $png))
+            $half = New-Object System.Drawing.Bitmap $src, ([int]($src.Width / 2)), ([int]($src.Height / 2))
+            $ms = New-Object System.IO.MemoryStream
+            $half.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+            "SHOT-BEGIN $label"
+            [Convert]::ToBase64String($ms.ToArray()) -split '(.{4000})' | Where-Object { $_ } | ForEach-Object { "SHOT $label $_" }
+            "SHOT-END $label"
+          }
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
