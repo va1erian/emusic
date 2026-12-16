@@ -55,6 +55,12 @@ impl Updates {
         Self { tx, waker }
     }
 
+    /// An `Updates` that wakes nothing, for tests outside this module.
+    #[cfg(test)]
+    pub(crate) fn for_tests(tx: Sender<Update>) -> Self {
+        Self::new(tx, WakerHandle::default())
+    }
+
     /// Sends `update` and wakes the UI. Mirrors [`Sender::send`].
     pub(crate) fn send(&self, update: Update) -> Result<(), std::sync::mpsc::SendError<Update>> {
         let result = self.tx.send(update);
