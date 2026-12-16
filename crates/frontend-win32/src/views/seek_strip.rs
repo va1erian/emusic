@@ -30,6 +30,29 @@ const MIN_WIDTH: f32 = 120.0;
 /// strip background (`0.0` = full contrast).
 const UNPLAYED_FADE: f32 = 0.45;
 
+/// The strip's corner radius, as a fraction of its height: slightly rounded.
+const CORNER_RADIUS_DIVISOR: i32 = 7;
+/// How far the border fades from the secondary text colour towards the field
+/// (`0.0` = full contrast): a subtle outline, as on the search box.
+const BORDER_FADE: f32 = 0.7;
+
+/// The rectangle the waveform is drawn in and pointer positions map onto:
+/// `bounds` inset clear of the rounded corners and the 1px border.
+fn waveform_area(bounds: Rect) -> Rect {
+    let inset_x = corner_radius(bounds) + 1;
+    Rect::new(
+        bounds.left + inset_x,
+        bounds.top + 2,
+        (bounds.right - inset_x).max(bounds.left + inset_x),
+        (bounds.bottom - 2).max(bounds.top + 2),
+    )
+}
+
+/// The corner radius for a strip of `bounds`' height.
+fn corner_radius(bounds: Rect) -> i32 {
+    (bounds.height() / CORNER_RADIUS_DIVISOR).max(3)
+}
+
 /// The overview reduced to one height per pixel column, cached per width.
 #[derive(Default)]
 struct Columns {
@@ -63,7 +86,8 @@ impl SeekStrip {
     /// seek happens once, on release, so a drag doesn't flood the player
     /// with seeks (each one re-buffers, which stutters on network shares).
     fn drag_to(&self, x: i32, cx: &WidgetCx<f64>) {
-        let fraction = fraction_at(x, cx.bounds().width());
+        let area = waveform_area(cx.bounds());
+        let fraction = fraction_at(x - area.left, area.width());
         if self.dragging.replace(Some(fraction)) != Some(fraction) {
             cx.invalidate();
         }
@@ -87,7 +111,19 @@ impl CustomWidget for SeekStrip {
     type Event = f64;
 
     fn paint(&self, canvas: &Canvas, bounds: Rect, theme: &Theme) {
-        canvas.fill_rect(bounds, theme.input_background);
+        // The strip is an opaque child over the band: its corners take the
+        // band's colour, so only the rounded field shows.
+        canvas.fill_rect(bounds, theme.background);
+        let border = theme
+            .text_secondary
+            .lerp(theme.input_background, BORDER_FADE);
+        canvas.round_rect(
+            bounds,
+            corner_radius(bounds),
+            theme.input_background,
+            Some(border),
+        );
+        let bounds = waveform_area(bounds);
         let width = bounds.width();
         self.width.set(width);
         let mut columns = self.columns.borrow_mut();
@@ -107,8 +143,7 @@ impl CustomWidget for SeekStrip {
             .text_secondary
             .lerp(theme.input_background, UNPLAYED_FADE);
         let mid = (bounds.top + bounds.bottom) / 2;
-        // One pixel of breathing room above and below the loudest bar.
-        let half = ((bounds.height() - 2) / 2).max(1) as f32;
+        let half = (bounds.height() / 2).max(1) as f32;
         for (index, height) in columns.heights.iter().enumerate() {
             let x = bounds.left + index as i32;
             let reach = ((height * half).round() as i32).max(1);
@@ -148,7 +183,8 @@ impl CustomWidget for SeekStrip {
                 if self.dragging.get().is_some() {
                     self.drag_to(x, cx);
                 }
-                let column = x.clamp(0, (cx.bounds().width() - 1).max(0));
+                let area = waveform_area(cx.bounds());
+                let column = (x - area.left).clamp(0, (area.width() - 1).max(0));
                 if self.hover.replace(Some(column)) != Some(column) {
                     cx.invalidate();
                 }
