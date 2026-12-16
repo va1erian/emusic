@@ -1,0 +1,249 @@
+//! The transport bar's waveform seek strip: the loaded track's whole-length
+//! overview drawn as one mirrored bar per pixel column, the played part in the
+//! accent colour, clicked or dragged to jump anywhere in the track.
+//!
+//! It replaces the plain seek slider for every seekable track of known length.
+//! Until the player has decoded the overview (see [`TopBar::waveform`]), and
+//! for formats with none (MIDI), it draws a flat line that seeks all the same,
+//! so the bar doesn't swap controls on every track change. The geometry (column reduction, pointer to track
+//! fraction) is shared in [`emusic_ui::panels::waveform`]; this view only
+//! paints it with GDI and maps the pointer to [`Msg::SeekStrip`].
+
+use std::cell::{Cell, RefCell};
+use std::sync::Arc;
+
+use emusic_ui::panels::top_bar::TopBar;
+use emusic_ui::panels::waveform::{column_heights, fraction_at, played_columns};
+use win32ui::accessibility::{AccessCx, Action, Node, Role};
+use win32ui::gdi::Canvas;
+use win32ui::prelude::*;
+use win32ui::{Custom, CustomWidget, Input, MouseButton, Rect, Size, Theme, WidgetCx};
+
+use crate::app::Msg;
+
+/// The strip's height, in design units: most of the 40-DIP band, so the
+/// waveform's shape is readable.
+pub const HEIGHT: f32 = 28.0;
+/// The strip's natural width before the bar stretches it, in design units.
+const MIN_WIDTH: f32 = 120.0;
+/// How far the unplayed bars fade from the secondary text colour towards the
+/// strip background (`0.0` = full contrast).
+const UNPLAYED_FADE: f32 = 0.45;
+
+/// The overview reduced to one height per pixel column, cached per width.
+#[derive(Default)]
+struct Columns {
+    width: i32,
+    heights: Vec<f32>,
+}
+
+/// The owner-drawn strip.
+struct SeekStrip {
+    peaks: RefCell<Option<Arc<[f32]>>>,
+    columns: RefCell<Columns>,
+    /// Played fraction of the track, from the transport snapshot.
+    played: Cell<f64>,
+    /// The width the strip last painted at, so a position update repaints
+    /// only when the playhead moves a whole column.
+    width: Cell<i32>,
+    /// The pointer's column while it hovers the strip.
+    hover: Cell<Option<i32>>,
+    /// While a drag runs: the fraction under the pointer, shown in place of
+    /// the playback position so the playhead tracks the pointer.
+    dragging: Cell<Option<f64>>,
+}
+
+impl SeekStrip {
+    /// The fraction the playhead is drawn at.
+    fn shown_fraction(&self) -> f64 {
+        self.dragging.get().unwrap_or(self.played.get())
+    }
+
+    /// Seeks to the pointer's fraction and repaints the playhead there.
+    fn seek_to(&self, x: i32, cx: &mut WidgetCx<f64>) {
+        let fraction = fraction_at(x, cx.bounds().width());
+        self.dragging.set(Some(fraction));
+        cx.emit(fraction);
+        cx.invalidate();
+    }
+
+    fn end_drag(&self, cx: &WidgetCx<f64>) {
+        self.dragging.set(None);
+        cx.invalidate();
+    }
+}
+
+impl CustomWidget for SeekStrip {
+    type Event = f64;
+
+    fn paint(&self, canvas: &Canvas, bounds: Rect, theme: &Theme) {
+        canvas.fill_rect(bounds, theme.input_background);
+        let width = bounds.width();
+        self.width.set(width);
+        let mut columns = self.columns.borrow_mut();
+        if columns.width != width || columns.heights.is_empty() {
+            let count = usize::try_from(width).unwrap_or(0);
+            // Until the overview arrives (or for a format with none) every
+            // column is silent: a flat line that still seeks.
+            let heights = match self.peaks.borrow().as_deref() {
+                Some(peaks) => column_heights(peaks, count),
+                None => vec![0.0; count],
+            };
+            *columns = Columns { width, heights };
+        }
+
+        let played = played_columns(self.shown_fraction(), columns.heights.len());
+        let unplayed = theme
+            .text_secondary
+            .lerp(theme.input_background, UNPLAYED_FADE);
+        let mid = (bounds.top + bounds.bottom) / 2;
+        // One pixel of breathing room above and below the loudest bar.
+        let half = ((bounds.height() - 2) / 2).max(1) as f32;
+        for (index, height) in columns.heights.iter().enumerate() {
+            let x = bounds.left + index as i32;
+            let reach = ((height * half).round() as i32).max(1);
+            let color = if index < played {
+                theme.accent
+            } else {
+                unplayed
+            };
+            canvas.fill_rect(Rect::new(x, mid - reach, x + 1, mid + reach), color);
+        }
+
+        if let Some(x) = self.hover.get() {
+            let x = bounds.left + x;
+            canvas.fill_rect(
+                Rect::new(x, bounds.top, x + 1, bounds.bottom),
+                theme.text_secondary,
+            );
+        }
+        let playhead = (bounds.left + played as i32).min(bounds.right - 1);
+        canvas.fill_rect(
+            Rect::new(playhead, bounds.top, playhead + 1, bounds.bottom),
+            theme.text,
+        );
+    }
+
+    fn input(&self, input: Input, cx: &mut WidgetCx<f64>) {
+        match input {
+            Input::MouseDown {
+                x,
+                button: MouseButton::Left,
+                ..
+            } => {
+                cx.capture();
+                self.seek_to(x, cx);
+            }
+            Input::MouseMove { x, .. } => {
+                if self.dragging.get().is_some() {
+                    self.seek_to(x, cx);
+                }
+                let column = x.clamp(0, (cx.bounds().width() - 1).max(0));
+                if self.hover.replace(Some(column)) != Some(column) {
+                    cx.invalidate();
+                }
+            }
+            Input::MouseUp {
+                button: MouseButton::Left,
+                ..
+            } if self.dragging.get().is_some() => {
+                cx.release_capture();
+                self.end_drag(cx);
+            }
+            Input::CaptureChanged if self.dragging.get().is_some() => self.end_drag(cx),
+            Input::MouseLeave if self.hover.take().is_some() => cx.invalidate(),
+            _ => {}
+        }
+    }
+
+    fn accessibility(&self, cx: &AccessCx) -> Option<Node> {
+        Some(
+            Node::new(Role::Slider, "Seek")
+                .id("seek-waveform")
+                .range(0.0, 100.0, self.shown_fraction() * 100.0, 1.0)
+                .help("Click or drag the waveform to seek")
+                .bounds(cx.bounds()),
+        )
+    }
+
+    fn accessibility_action(
+        &self,
+        _path: &[usize],
+        action: Action,
+        cx: &mut WidgetCx<f64>,
+    ) -> bool {
+        match action {
+            Action::SetRange(percent) => {
+                cx.emit((percent / 100.0).clamp(0.0, 1.0));
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn preferred_size(&self, dpi: u32) -> Option<Size> {
+        Some(Size::new(
+            dip(MIN_WIDTH).to_px(dpi).value(),
+            dip(HEIGHT).to_px(dpi).value(),
+        ))
+    }
+}
+
+/// The waveform strip hosted in the transport bar's seek slot.
+pub struct SeekStripView {
+    custom: Custom<SeekStrip, Msg>,
+}
+
+impl SeekStripView {
+    /// Creates the (empty) strip; a click or drag raises
+    /// [`Msg::SeekStrip`] with the track fraction under the pointer.
+    pub fn new(ui: &mut Ui<Msg>) -> win32ui::Result<Self> {
+        let widget = SeekStrip {
+            peaks: RefCell::new(None),
+            columns: RefCell::new(Columns::default()),
+            played: Cell::new(0.0),
+            width: Cell::new(0),
+            hover: Cell::new(None),
+            dragging: Cell::new(None),
+        };
+        let custom = Custom::new(ui, widget)?.on_event(|fraction| Some(Msg::SeekStrip(fraction)));
+        Ok(Self { custom })
+    }
+
+    /// Mirrors the transport snapshot: a new overview repaints the whole
+    /// strip, a position change only once the playhead crosses a column.
+    pub fn sync(&self, top_bar: &TopBar) {
+        let widget = self.custom.widget();
+        let widget = widget.borrow();
+        let peaks = top_bar.waveform();
+        let mut dirty = {
+            let mut current = widget.peaks.borrow_mut();
+            let same = match (current.as_ref(), peaks) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            };
+            if !same {
+                *current = peaks.cloned();
+                *widget.columns.borrow_mut() = Columns::default();
+            }
+            !same
+        };
+
+        let width = usize::try_from(widget.width.get()).unwrap_or(0);
+        let before = played_columns(widget.played.get(), width);
+        let played = top_bar.played_fraction();
+        widget.played.set(played);
+        dirty |= played_columns(played, width) != before;
+        drop(widget);
+        if dirty {
+            self.custom.invalidate();
+        }
+    }
+}
+
+impl AsControl for SeekStripView {
+    fn control(&self) -> &Control {
+        self.custom.control()
+    }
+}

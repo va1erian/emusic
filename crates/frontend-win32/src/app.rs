@@ -190,6 +190,9 @@ pub enum Msg {
     TopBar(TopBarEvent),
     /// The top-bar search box changed.
     TopBarSearch(String),
+    /// The top-bar waveform strip was clicked or dragged: seek to this
+    /// fraction of the track.
+    SeekStrip(f64),
     /// A keyboard shortcut from the central [`SHORTCUTS`] table fired.
     Shortcut(ShortcutAction),
     /// Show the Help -> Keyboard shortcuts dialog.
@@ -1858,6 +1861,10 @@ impl App for Win32App {
             }
             Msg::TopBarSearch(query) => {
                 self.apply_top_bar(TopBarMsg::SetSearchQuery(query));
+                self.tick(ui);
+            }
+            Msg::SeekStrip(fraction) => {
+                self.apply_top_bar(TopBarMsg::SeekFraction(fraction));
                 self.tick(ui);
             }
             Msg::Shortcut(action) => {

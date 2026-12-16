@@ -9,6 +9,7 @@
 //! issue's scope, not #11's.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::Duration;
 
@@ -281,6 +282,10 @@ impl PlayerApi for PlayerAdapter {
 
     fn samples(&self) -> Vec<f32> {
         self.player.samples().unwrap_or_default()
+    }
+
+    fn waveform(&self) -> Option<Arc<[f32]>> {
+        self.player.waveform()
     }
 
     fn play_pause(&mut self) {

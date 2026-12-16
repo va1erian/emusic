@@ -21,6 +21,7 @@ pub mod placeholder;
 pub mod playlist;
 pub mod preset_browser;
 pub mod projectm;
+pub mod seek_strip;
 pub mod settings;
 pub mod starred;
 pub mod status_bar;

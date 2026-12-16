@@ -4,7 +4,7 @@
 
 use std::any::Any;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -139,6 +139,8 @@ struct MockBackend {
     /// settings applied, so a test can assert they reach new channels.
     tracker_settings: Arc<Mutex<Option<TrackerSettings>>>,
     subsong: Option<Subsong>,
+    /// How many waveform overviews were decoded.
+    waveform_decodes: Arc<AtomicUsize>,
 }
 
 impl MockBackend {
@@ -256,6 +258,13 @@ impl AudioBackend for MockBackend {
 
     fn set_tracker_resampling_quality(&self, _quality: u8) -> Result<(), PlayerError> {
         Ok(())
+    }
+
+    /// A one-peak "overview" whose value is the path's length, so a test can
+    /// tell which track an overview belongs to.
+    fn waveform(&self, path: &Path, _cancel: &AtomicBool) -> Result<Option<Vec<f32>>, PlayerError> {
+        self.waveform_decodes.fetch_add(1, Ordering::SeqCst);
+        Ok(Some(vec![path.as_os_str().len() as f32]))
     }
 }
 
@@ -891,4 +900,33 @@ fn subsong_is_exposed_and_selectable_on_the_current_channel() {
             count: 3
         })
     );
+}
+
+#[test]
+fn waveform_overview_follows_the_current_track_and_is_reused_on_repeat() {
+    let backend = MockBackend::new(Duration::from_secs(60));
+    let mut player = Player::new(Arc::new(backend.clone()));
+    assert!(player.waveform().is_none(), "nothing loaded");
+
+    player.replace_and_play(vec![PathBuf::from("a.flac"), PathBuf::from("bb.flac")], 0);
+    wait_until(&mut player, |p| p.waveform().is_some());
+    assert_eq!(player.waveform().as_deref(), Some(&[6.0][..]));
+
+    // Repeat-one reopens the same file: its overview is kept, not decoded
+    // again.
+    player.set_repeat_mode(emusic_player::RepeatMode::One);
+    drain_events(&player);
+    backend.end_current_track();
+    wait_until(&mut player, |p| {
+        drain_events(p)
+            .iter()
+            .any(|event| matches!(event, PlayerEvent::TrackStarted { .. }))
+    });
+    assert_eq!(player.waveform().as_deref(), Some(&[6.0][..]));
+    assert_eq!(backend.waveform_decodes.load(Ordering::SeqCst), 1);
+
+    player.set_repeat_mode(emusic_player::RepeatMode::Off);
+    player.next();
+    wait_until(&mut player, |p| p.waveform().as_deref() == Some(&[7.0][..]));
+    assert_eq!(backend.waveform_decodes.load(Ordering::SeqCst), 2);
 }

@@ -1,6 +1,7 @@
 //! Win32 top transport bar (#108): the shared `TopBar` model rendered on
 //! win32ui's top band (`MaterialTopBar`), with a native `Edit` search box in a
-//! `Native` slot.
+//! `Native` slot, and the waveform seek strip ([`SeekStripView`]) in place of
+//! the seek slider for every seekable track of known length.
 //!
 //! All state, formatting and transport intents come from
 //! [`emusic_ui::panels::top_bar::TopBar`]; this view only draws it and maps the
@@ -14,6 +15,7 @@ use emusic_ui::state::VisualizerMode;
 use win32ui::prelude::*;
 
 use crate::app::Msg;
+use crate::views::seek_strip::{self, SeekStripView};
 use crate::views::visualizer::{self, VisualizerView};
 
 /// The bar's items, so `set_value`/`set_checked`/`set_enabled` can update them
@@ -28,6 +30,8 @@ enum BarItem {
     Shuffle,
     Elapsed,
     Seek,
+    /// The waveform seek strip, shown in the seek slider's place.
+    SeekStrip,
     Total,
     /// The speaker button left of the volume slider: mutes / unmutes.
     Mute,
@@ -78,6 +82,9 @@ struct Signature {
     shuffle: bool,
     seek_supported: bool,
     has_duration: bool,
+    /// Whether the waveform strip replaces the seek slider: the track can seek
+    /// and its length is known. The overview itself may still be decoding.
+    waveform: bool,
     /// The bar has no glyph setter, so the mute button's face is structural.
     muted: bool,
     visualizer: bool,
@@ -90,6 +97,8 @@ pub struct TopBarView {
     search: Edit<Msg>,
     /// The spectrum / oscilloscope strip left of the search box.
     visualizer: VisualizerView,
+    /// The waveform seek strip, hosted while the track has an overview.
+    seek_strip: SeekStripView,
     signature: Option<Signature>,
 }
 
@@ -101,6 +110,7 @@ impl TopBarView {
     pub fn new(ui: &mut Ui<Msg>) -> win32ui::Result<Self> {
         let bar = MaterialTopBar::new(ui)?;
         let visualizer = VisualizerView::new(ui)?;
+        let seek_strip = SeekStripView::new(ui)?;
         bar.set_height(dip(HEIGHT_DIP));
         let search = Edit::single_line(ui)?
             .cue(SEARCH_CUE)
@@ -111,6 +121,7 @@ impl TopBarView {
             bar,
             search,
             visualizer,
+            seek_strip,
             signature: None,
         })
     }
@@ -123,17 +134,26 @@ impl TopBarView {
             shuffle: top_bar.shuffle(),
             seek_supported: top_bar.seek_supported(),
             has_duration: top_bar.duration_secs().is_some(),
+            waveform: top_bar.seek_supported() && top_bar.duration_secs().is_some(),
             muted: top_bar.is_muted(),
             visualizer,
         };
         if self.signature.as_ref() != Some(&signature) {
             self.visualizer.set_visible(visualizer);
-            self.bar
-                .set_items(items(top_bar, &signature, &self.search, &self.visualizer));
+            self.seek_strip.set_visible(signature.waveform);
+            let children = Children {
+                search: &self.search,
+                visualizer: &self.visualizer,
+                seek_strip: &self.seek_strip,
+            };
+            self.bar.set_items(items(top_bar, &signature, &children));
             self.signature = Some(signature);
         }
 
         // Cheap per-frame updates (no list rebuild).
+        if self.signature.as_ref().is_some_and(|s| s.waveform) {
+            self.seek_strip.sync(top_bar);
+        }
         self.bar
             .set_value(BarItem::Seek.id(), top_bar.position_secs());
         self.bar
@@ -190,18 +210,23 @@ fn mute_face(muted: bool) -> (char, &'static str) {
     }
 }
 
-/// Builds the item list for the current structural state.
-fn items(
-    top_bar: &TopBar,
-    signature: &Signature,
-    search: &Edit<Msg>,
-    visualizer: &VisualizerView,
-) -> Vec<TopBarItem> {
-    let (play_glyph, play_tip) = if signature.playing {
-        (Fluent::PAUSE, "Pause")
-    } else {
-        (Fluent::PLAY, "Play")
-    };
+/// The app-owned child windows the bar hosts in its native slots.
+struct Children<'a> {
+    search: &'a Edit<Msg>,
+    visualizer: &'a VisualizerView,
+    seek_strip: &'a SeekStripView,
+}
+
+/// The seek control: the waveform strip for a seekable track of known length,
+/// else the plain slider (disabled when the track can't seek).
+fn seek_item(top_bar: &TopBar, signature: &Signature, seek_strip: &SeekStripView) -> TopBarItem {
+    if signature.waveform {
+        return TopBarItem::native(BarItem::SeekStrip.id(), dip(0.0))
+            .height(dip(seek_strip::HEIGHT))
+            .expand(true)
+            .child(seek_strip)
+            .tooltip("Seek (click or drag the waveform)");
+    }
     // Without a known duration a nominal range keeps the (disabled) thumb from
     // collapsing; the position is still shown by the elapsed label.
     let position = top_bar.position_secs();
@@ -209,7 +234,23 @@ fn items(
         .duration_secs()
         .unwrap_or(position.max(1.0))
         .max(0.001);
+    TopBarItem::slider(BarItem::Seek.id(), position, 0.0..=range_end)
+        .expand(true)
+        .enabled(signature.seek_supported)
+        .tooltip(if signature.seek_supported {
+            "Seek"
+        } else {
+            "Seeking isn't available for this track"
+        })
+}
 
+/// Builds the item list for the current structural state.
+fn items(top_bar: &TopBar, signature: &Signature, children: &Children<'_>) -> Vec<TopBarItem> {
+    let (play_glyph, play_tip) = if signature.playing {
+        (Fluent::PAUSE, "Pause")
+    } else {
+        (Fluent::PLAY, "Play")
+    };
     let (repeat_glyph, repeat_tip, repeat_checked) = repeat_face(signature.repeat);
     let (mute_glyph, mute_tip) = mute_face(signature.muted);
 
@@ -228,14 +269,7 @@ fn items(
             .checked(signature.shuffle),
         TopBarItem::spacer(),
         TopBarItem::label(BarItem::Elapsed.id(), top_bar.elapsed_text()),
-        TopBarItem::slider(BarItem::Seek.id(), position, 0.0..=range_end)
-            .expand(true)
-            .enabled(signature.seek_supported)
-            .tooltip(if signature.seek_supported {
-                "Seek"
-            } else {
-                "Seeking isn't available for this track"
-            }),
+        seek_item(top_bar, signature, children.seek_strip),
         TopBarItem::label(
             BarItem::Total.id(),
             top_bar.total_text().unwrap_or_default(),
@@ -251,7 +285,7 @@ fn items(
         items.push(
             TopBarItem::native(BarItem::Visualizer.id(), dip(visualizer::WIDTH))
                 .height(dip(visualizer::HEIGHT))
-                .child(visualizer)
+                .child(children.visualizer)
                 .tooltip("Visualizer (click to change mode)"),
         );
         items.push(TopBarItem::spacer());
@@ -259,7 +293,7 @@ fn items(
     items.push(
         TopBarItem::native(BarItem::Search.id(), dip(SEARCH_WIDTH_DIP))
             .height(dip(SEARCH_HEIGHT_DIP))
-            .child(search)
+            .child(children.search)
             .tooltip("Search library"),
     );
     // Always present, so appearing/disappearing never shifts the layout; it
