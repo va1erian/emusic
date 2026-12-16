@@ -1,6 +1,7 @@
 //! Top transport bar model (#104): the live transport snapshot plus the
 //! intents of the prev/play-pause/stop/next buttons, the repeat and shuffle
-//! toggles, the seek and volume sliders, and the search box.
+//! toggles, the seek slider (which a frontend may draw as the track's
+//! waveform overview), the volume slider, and the search box.
 //!
 //! All state and display logic live here; the app owns the widgets and
 //! maps their events to [`TopBarMsg`]. The search *text* stays in
@@ -8,6 +9,7 @@
 //! shared with the views and the global search popup — so the search box only
 //! emits [`TopBarMsg::SetSearchQuery`].
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use crate::player_api::{PlaybackStatus, PlayerApi, RepeatMode};
@@ -52,6 +54,8 @@ pub struct TopBar {
     repeat: RepeatMode,
     shuffle: bool,
     seek_supported: bool,
+    /// The loaded track's waveform overview, once decoded.
+    waveform: Option<Arc<[f32]>>,
     /// The volume [`TopBarMsg::ToggleMute`] unmutes to: the latest non-zero
     /// volume the bar settled on.
     restore_volume: f32,
@@ -70,6 +74,7 @@ impl Default for TopBar {
             repeat: RepeatMode::Off,
             shuffle: false,
             seek_supported: false,
+            waveform: None,
             restore_volume: 1.0,
             drag_start: None,
             revision: 0,
@@ -90,6 +95,7 @@ impl TopBar {
         let repeat = player.repeat_mode();
         let shuffle = player.shuffle();
         let seek_supported = player.seek_supported();
+        let waveform = player.waveform();
         // Volume changes from elsewhere (shortcuts, config) become the unmute
         // target; a running drag records its own on commit.
         if volume > 0.0 && self.drag_start.is_none() {
@@ -102,6 +108,7 @@ impl TopBar {
             && self.repeat == repeat
             && self.shuffle == shuffle
             && self.seek_supported == seek_supported
+            && same_waveform(self.waveform.as_ref(), waveform.as_ref())
         {
             return;
         }
@@ -112,6 +119,7 @@ impl TopBar {
         self.repeat = repeat;
         self.shuffle = shuffle;
         self.seek_supported = seek_supported;
+        self.waveform = waveform;
         self.revision += 1;
     }
 
@@ -218,6 +226,12 @@ impl TopBar {
         self.seek_supported
     }
 
+    /// The loaded track's waveform overview (see
+    /// [`PlayerApi::waveform`]), once decoded, for a waveform seek bar.
+    pub fn waveform(&self) -> Option<&Arc<[f32]>> {
+        self.waveform.as_ref()
+    }
+
     /// The elapsed-time label (`m:ss`).
     pub fn elapsed_text(&self) -> String {
         format_time(self.position_secs())
@@ -226,6 +240,17 @@ impl TopBar {
     /// The total-time label (`m:ss`), or `None` when the length is unknown.
     pub fn total_text(&self) -> Option<String> {
         self.duration_secs().map(format_time)
+    }
+}
+
+/// Whether two overview snapshots are the same decoded overview. Compared by
+/// pointer: the player hands out one shared buffer per decode, so this stays
+/// cheap on every frame.
+fn same_waveform(a: Option<&Arc<[f32]>>, b: Option<&Arc<[f32]>>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+        (None, None) => true,
+        _ => false,
     }
 }
 
@@ -304,6 +329,27 @@ mod tests {
         assert_eq!(
             out.into_vec(),
             vec![Command::PlayerSeek(Duration::from_secs(5))]
+        );
+    }
+
+    #[test]
+    fn waveform_follows_the_player() {
+        let track = crate::library_api::TrackInfo {
+            path: "demo.flac".into(),
+            duration: Duration::from_secs(152),
+            ..Default::default()
+        };
+        let player = MockPlayer::playing_demo(&track);
+        let mut top_bar = TopBar::default();
+        assert!(top_bar.waveform().is_none());
+        top_bar.sync(&player);
+        let revision = top_bar.revision();
+        assert!(top_bar.waveform().is_some());
+        top_bar.sync(&player);
+        assert_eq!(
+            top_bar.revision(),
+            revision,
+            "the same overview doesn't bump"
         );
     }
 

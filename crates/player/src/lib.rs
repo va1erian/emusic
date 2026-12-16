@@ -11,6 +11,8 @@
 //!   between [`Player`] and BASS. [`backend::BassBackend`] is the real
 //!   implementation; tests substitute a mock so `Player`'s queue/transport
 //!   logic is exercised without any audio device.
+//! - [`waveform`] — the whole-track peak overview the transport bar draws as
+//!   a seekable waveform, decoded off-thread by [`Player`].
 //! - [`events::PlayerEvent`] — what a UI (or the stats module, #23) reads
 //!   back to know what happened.
 //!
@@ -41,6 +43,7 @@ pub mod queue;
 pub mod sid;
 pub mod tracker;
 pub mod volume;
+pub mod waveform;
 
 pub use backend::{AudioBackend, BackendChannel, BassBackend, Subsong};
 pub use error::PlayerError;

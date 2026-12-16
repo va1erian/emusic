@@ -161,6 +161,7 @@ pub(super) fn apply_player_command(
         Command::SetSidFallbackSecs(secs) => {
             player.set_sid_fallback_length(std::time::Duration::from_secs(u64::from(*secs)))
         }
+        Command::SetWaveformSeek(on) => player.set_waveform_enabled(*on),
         _ => {}
     }
 }

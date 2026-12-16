@@ -8,9 +8,11 @@
 //! - [`loading`] — opening tracks off the UI thread and reacting to
 //!   end-of-track/open-failure.
 //! - [`accounting`] — listen-time bookkeeping.
+//! - [`overview`] — the loaded track's waveform overview, decoded off-thread.
 
 mod accounting;
 mod loading;
+mod overview;
 mod subsong;
 mod tracker;
 mod transport;
@@ -108,6 +110,11 @@ pub struct Player {
     listen: ListenAccounting,
     /// When listen accounting last accrued time; `None` while not playing.
     last_tick: Option<Instant>,
+    /// The loaded track's waveform overview (see [`Player::waveform`]).
+    overview: overview::Overview,
+    /// Whether tracks get a waveform overview at all (see
+    /// [`Player::set_waveform_enabled`]).
+    waveform_enabled: bool,
 }
 
 impl Player {
@@ -133,6 +140,8 @@ impl Player {
             waker: None,
             listen: ListenAccounting::new(),
             last_tick: None,
+            overview: overview::Overview::default(),
+            waveform_enabled: true,
         }
     }
 
@@ -154,6 +163,7 @@ impl Player {
     /// this once per frame/tick before reading state.
     pub fn tick(&mut self) {
         self.process_pending_open();
+        self.process_overview();
         self.process_end_signals();
         self.accrue_listened_time();
     }

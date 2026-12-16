@@ -3,6 +3,7 @@
 
 use std::any::Any;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -93,6 +94,17 @@ pub trait AudioBackend: Send + Sync {
     /// entry, so they still stop and the queue advances (#192). The default
     /// does nothing.
     fn set_sid_fallback_length(&self, _length: Duration) {}
+    /// Decodes `path` into a whole-track waveform overview (see
+    /// [`crate::waveform`]) on the caller's (worker) thread, giving up early
+    /// once `cancel` is set. `Ok(None)` when the format has no overview; the
+    /// default never makes one.
+    fn waveform(
+        &self,
+        _path: &Path,
+        _cancel: &AtomicBool,
+    ) -> Result<Option<Vec<f32>>, PlayerError> {
+        Ok(None)
+    }
 }
 
 /// A single open, playable audio channel.
@@ -366,6 +378,10 @@ impl AudioBackend for BassBackend {
 
     fn set_sid_fallback_length(&self, length: Duration) {
         self.lock_songlengths().fallback = length;
+    }
+
+    fn waveform(&self, path: &Path, cancel: &AtomicBool) -> Result<Option<Vec<f32>>, PlayerError> {
+        crate::waveform::decode_waveform(&self.bass, path, cancel)
     }
 }
 

@@ -1,11 +1,13 @@
-//! Settings → Playback page (#190, #115): session resume, tracker module
-//! settings, the MIDI soundfont and the SID song-length database.
+//! Settings → Playback page (#190, #115): session resume, the waveform seek
+//! bar, tracker module settings, the MIDI soundfont and the SID song-length
+//! database.
 //!
-//! The page is a thin composition of four independent sections, each owning
+//! The page is a thin composition of independent sections, each owning
 //! its controls and mirroring one area of the shared state. Everything is
 //! applied through the shared [`Command`](emusic_ui::state::Command)s.
 
 mod midi;
+mod seek;
 mod session;
 mod sid;
 mod tracker;
@@ -23,10 +25,12 @@ use crate::app::Msg;
 
 use super::{FormRow, ScrollPanel, SettingsMsg};
 
-/// The Playback page: session, tracker, MIDI and SID sections stacked.
+/// The Playback page: session, seek bar, tracker, MIDI and SID sections
+/// stacked.
 pub(super) struct PlaybackPage {
     form: ScrollPanel,
     session: session::SessionSection,
+    seek: seek::SeekSection,
     tracker: tracker::TrackerSection,
     midi: midi::MidiSection,
     sid: sid::SidSection,
@@ -39,6 +43,7 @@ impl PlaybackPage {
         let mut panel = form.ui(ui);
         let page = Self {
             session: session::SessionSection::new(&mut panel)?,
+            seek: seek::SeekSection::new(&mut panel)?,
             tracker: tracker::TrackerSection::new(&mut panel)?,
             midi: midi::MidiSection::new(&mut panel, proxy.clone())?,
             sid: sid::SidSection::new(&mut panel, proxy)?,
@@ -56,6 +61,7 @@ impl PlaybackPage {
     /// The page's controls as form rows, in display order.
     fn rows(&self) -> Vec<FormRow> {
         let mut rows = self.session.rows();
+        rows.extend(self.seek.rows());
         rows.extend(self.tracker.rows());
         rows.extend(self.midi.rows());
         rows.extend(self.sid.rows());
@@ -75,6 +81,7 @@ impl PlaybackPage {
     /// Pushes the shared state onto every section's controls.
     pub(super) fn sync(&mut self, state: &AppState) {
         self.session.sync(state);
+        self.seek.sync(state);
         self.tracker.sync(state);
         self.midi.sync(state);
         self.sid.sync(state);
@@ -88,6 +95,7 @@ impl PlaybackPage {
         out: &mut Commands,
     ) -> bool {
         self.session.update(msg, state)
+            || self.seek.update(msg, out)
             || self.tracker.update(msg, state, out)
             || self.midi.update(msg, out)
             || self.sid.update(msg, out)

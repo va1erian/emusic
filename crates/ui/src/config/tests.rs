@@ -145,6 +145,7 @@ fn non_default_config() -> Config {
         ],
         songlengths_path: Some(PathBuf::from(r"C:\hvsc\DOCUMENTS\Songlengths.md5")),
         sid_fallback_secs: 240,
+        waveform_seek: false,
     }
 }
 

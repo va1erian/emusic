@@ -6,6 +6,7 @@
 //! touching panel/view code.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use emusic_player::QueueSnapshot;
@@ -144,6 +145,19 @@ pub trait PlayerApi {
     /// oscilloscope mode (#25); empty when nothing is playing. Called only
     /// while the oscilloscope is on.
     fn samples(&self) -> Vec<f32>;
+
+    /// The loaded track's whole-length waveform overview: peaks in
+    /// `0.0..=1.0`, spread evenly over its duration, which the transport bar
+    /// draws as a seek strip. `None` while it is still being decoded (off the
+    /// UI thread), for formats with none (SID, MIDI), or when nothing is
+    /// loaded. The default has none.
+    fn waveform(&self) -> Option<Arc<[f32]>> {
+        None
+    }
+
+    /// Turns the waveform overview on or off (see [`Self::waveform`]); off,
+    /// tracks aren't decoded a second time. The default does nothing.
+    fn set_waveform_enabled(&mut self, _enabled: bool) {}
 
     fn play_pause(&mut self);
     fn stop(&mut self);

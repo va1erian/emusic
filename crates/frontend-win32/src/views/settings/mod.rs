@@ -112,6 +112,8 @@ pub enum SettingsMsg {
     ResumePlayback(bool),
     /// The Playback page toggled autoplay-on-restore.
     AutoplayOnRestore(bool),
+    /// The Playback page toggled the waveform seek bar.
+    WaveformSeek(bool),
     /// The Playback page changed one tracker setting.
     Tracker(playback::TrackerEdit),
     /// The Playback page applied a tracker preset.

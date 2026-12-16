@@ -185,6 +185,15 @@ pub struct Config {
     /// entry, so they still stop and the queue advances (#192).
     #[serde(default = "default_sid_fallback_secs")]
     pub sid_fallback_secs: u32,
+    /// Whether the transport bar shows the waveform seek strip, which has the
+    /// player decode each track a second time (off for slow network shares).
+    #[serde(default = "default_true")]
+    pub waveform_seek: bool,
+}
+
+/// Serde default for settings that start on.
+fn default_true() -> bool {
+    true
 }
 
 /// Default SID fallback play length, matching the player's own default.
@@ -233,6 +242,7 @@ impl Default for Config {
             recent_soundfonts: Vec::new(),
             songlengths_path: None,
             sid_fallback_secs: default_sid_fallback_secs(),
+            waveform_seek: true,
         }
     }
 }
@@ -281,6 +291,7 @@ impl Config {
             recent_soundfonts: state.recent_soundfonts.clone(),
             songlengths_path: state.songlengths_path.clone(),
             sid_fallback_secs: state.sid_fallback_secs,
+            waveform_seek: state.waveform_seek,
         }
     }
 
@@ -316,6 +327,7 @@ impl Config {
         state.recent_soundfonts = self.recent_soundfonts.clone();
         state.songlengths_path = self.songlengths_path.clone();
         state.sid_fallback_secs = self.sid_fallback_secs;
+        state.waveform_seek = self.waveform_seek;
     }
 
     /// Restores the player fields (volume, repeat, shuffle, tracker
@@ -333,6 +345,7 @@ impl Config {
         player.set_sid_fallback_length(Duration::from_secs(u64::from(
             self.sid_fallback_secs.max(1),
         )));
+        player.set_waveform_enabled(self.waveform_seek);
         if self.resume_playback
             && let Some(session) = &self.last_session
             && !session.queue.is_empty()

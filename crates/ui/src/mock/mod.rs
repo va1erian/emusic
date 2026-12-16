@@ -8,6 +8,7 @@ mod generators;
 mod library;
 mod player;
 mod playlists;
+mod waveform;
 
 pub use data::generate;
 pub use library::MockLibrary;

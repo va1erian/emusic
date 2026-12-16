@@ -107,6 +107,22 @@ fn plays_a_generated_wav_through_the_real_backend() {
         "expected ~1s, got {duration:?}"
     );
 
+    // The waveform overview decodes on its own worker thread, through a
+    // separate decode channel, while the track plays.
+    let mut waveform = None;
+    for _ in 0..2000 {
+        player.tick();
+        waveform = player.waveform();
+        if waveform.is_some() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let waveform = waveform.expect("a WAV file should get a waveform overview");
+    assert_eq!(waveform.len(), emusic_player::waveform::WAVEFORM_BUCKETS);
+    let loudest = waveform.iter().copied().fold(0.0, f32::max);
+    assert!((loudest - 1.0).abs() < 1e-6, "peaks are normalised");
+
     // Let it play to the end and confirm the player stops (single-track
     // queue, repeat off) and reports a finished listen.
     let mut stopped = false;
