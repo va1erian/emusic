@@ -288,6 +288,10 @@ impl PlayerApi for PlayerAdapter {
         self.player.waveform()
     }
 
+    fn set_waveform_enabled(&mut self, enabled: bool) {
+        self.player.set_waveform_enabled(enabled);
+    }
+
     fn play_pause(&mut self) {
         self.player.play_pause();
     }

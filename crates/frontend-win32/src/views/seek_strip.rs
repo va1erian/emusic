@@ -5,8 +5,8 @@
 //! It replaces the plain seek slider for every seekable track of known length.
 //! Until the player has decoded the overview (see [`TopBar::waveform`]), and
 //! for formats with none (MIDI), it draws a flat line that seeks all the same,
-//! so the bar doesn't swap controls on every track change. The geometry (column reduction, pointer to track
-//! fraction) is shared in [`emusic_ui::panels::waveform`]; this view only
+//! so the bar doesn't swap controls on every track change. The geometry
+//! (column reduction, pointer to track fraction) is shared in [`emusic_ui::panels::waveform`]; this view only
 //! paints it with GDI and maps the pointer to [`Msg::SeekStrip`].
 
 use std::cell::{Cell, RefCell};
@@ -59,16 +59,26 @@ impl SeekStrip {
         self.dragging.get().unwrap_or(self.played.get())
     }
 
-    /// Seeks to the pointer's fraction and repaints the playhead there.
-    fn seek_to(&self, x: i32, cx: &mut WidgetCx<f64>) {
+    /// Moves the dragged playhead to the pointer, without seeking yet: the
+    /// seek happens once, on release, so a drag doesn't flood the player
+    /// with seeks (each one re-buffers, which stutters on network shares).
+    fn drag_to(&self, x: i32, cx: &WidgetCx<f64>) {
         let fraction = fraction_at(x, cx.bounds().width());
-        self.dragging.set(Some(fraction));
-        cx.emit(fraction);
-        cx.invalidate();
+        if self.dragging.replace(Some(fraction)) != Some(fraction) {
+            cx.invalidate();
+        }
     }
 
-    fn end_drag(&self, cx: &WidgetCx<f64>) {
-        self.dragging.set(None);
+    /// Ends the drag; when `commit` is set, seeks to where it was released.
+    fn end_drag(&self, commit: bool, cx: &mut WidgetCx<f64>) {
+        if let Some(fraction) = self.dragging.take()
+            && commit
+        {
+            // Show the target right away rather than flashing back to the
+            // old position until the next transport snapshot catches up.
+            self.played.set(fraction);
+            cx.emit(fraction);
+        }
         cx.invalidate();
     }
 }
@@ -132,11 +142,11 @@ impl CustomWidget for SeekStrip {
                 ..
             } => {
                 cx.capture();
-                self.seek_to(x, cx);
+                self.drag_to(x, cx);
             }
             Input::MouseMove { x, .. } => {
                 if self.dragging.get().is_some() {
-                    self.seek_to(x, cx);
+                    self.drag_to(x, cx);
                 }
                 let column = x.clamp(0, (cx.bounds().width() - 1).max(0));
                 if self.hover.replace(Some(column)) != Some(column) {
@@ -144,13 +154,18 @@ impl CustomWidget for SeekStrip {
                 }
             }
             Input::MouseUp {
+                x,
                 button: MouseButton::Left,
                 ..
             } if self.dragging.get().is_some() => {
+                self.drag_to(x, cx);
+                // Commit before releasing capture: the release raises
+                // `CaptureChanged`, which would otherwise cancel the drag.
+                self.end_drag(true, cx);
                 cx.release_capture();
-                self.end_drag(cx);
             }
-            Input::CaptureChanged if self.dragging.get().is_some() => self.end_drag(cx),
+            // Capture taken away mid-drag (Alt+Tab, a dialog): cancel.
+            Input::CaptureChanged if self.dragging.get().is_some() => self.end_drag(false, cx),
             Input::MouseLeave if self.hover.take().is_some() => cx.invalidate(),
             _ => {}
         }

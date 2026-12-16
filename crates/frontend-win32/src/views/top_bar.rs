@@ -82,8 +82,8 @@ struct Signature {
     shuffle: bool,
     seek_supported: bool,
     has_duration: bool,
-    /// Whether the waveform strip replaces the seek slider: the track can seek
-    /// and its length is known. The overview itself may still be decoding.
+    /// Whether the waveform strip replaces the seek slider: it is turned on,
+    /// the track can seek and its length is known. The overview itself may still be decoding.
     waveform: bool,
     /// The bar has no glyph setter, so the mute button's face is structural.
     muted: bool,
@@ -127,14 +127,15 @@ impl TopBarView {
     }
 
     /// Pushes the model into the band and mirrors the search query.
-    pub fn sync(&mut self, top_bar: &TopBar, search_query: &str, visualizer: bool) {
+    /// `waveform` is the user's setting: off, the plain slider stays.
+    pub fn sync(&mut self, top_bar: &TopBar, search_query: &str, visualizer: bool, waveform: bool) {
         let signature = Signature {
             playing: top_bar.is_playing(),
             repeat: top_bar.repeat(),
             shuffle: top_bar.shuffle(),
             seek_supported: top_bar.seek_supported(),
             has_duration: top_bar.duration_secs().is_some(),
-            waveform: top_bar.seek_supported() && top_bar.duration_secs().is_some(),
+            waveform: waveform && top_bar.seek_supported() && top_bar.duration_secs().is_some(),
             muted: top_bar.is_muted(),
             visualizer,
         };

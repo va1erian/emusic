@@ -45,10 +45,29 @@ impl Player {
             .flatten()
     }
 
+    /// Turns waveform overviews on or off (on by default). Decoding reads each
+    /// track a second time, which costs on a slow network share, so it can be
+    /// turned off: that cancels a running job and drops the current overview;
+    /// turning it back on decodes the loaded track's.
+    pub fn set_waveform_enabled(&mut self, enabled: bool) {
+        if self.waveform_enabled == enabled {
+            return;
+        }
+        self.waveform_enabled = enabled;
+        if enabled {
+            if let Some(path) = self.current_path().map(Path::to_path_buf) {
+                self.request_overview(&path);
+            }
+        } else {
+            // Dropping the overview cancels its job.
+            self.overview = Overview::default();
+        }
+    }
+
     /// Starts decoding `path`'s overview unless it is already decoded or
-    /// decoding, cancelling the job of any other track.
+    /// decoding (or overviews are off), cancelling the job of any other track.
     pub(super) fn request_overview(&mut self, path: &Path) {
-        if self.overview.path.as_deref() == Some(path) {
+        if !self.waveform_enabled || self.overview.path.as_deref() == Some(path) {
             return;
         }
         // Replacing the overview drops (and so cancels) the previous job.

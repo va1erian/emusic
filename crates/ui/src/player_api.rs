@@ -155,6 +155,10 @@ pub trait PlayerApi {
         None
     }
 
+    /// Turns the waveform overview on or off (see [`Self::waveform`]); off,
+    /// tracks aren't decoded a second time. The default does nothing.
+    fn set_waveform_enabled(&mut self, _enabled: bool) {}
+
     fn play_pause(&mut self);
     fn stop(&mut self);
     fn next(&mut self);

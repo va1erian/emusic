@@ -930,3 +930,23 @@ fn waveform_overview_follows_the_current_track_and_is_reused_on_repeat() {
     wait_until(&mut player, |p| p.waveform().as_deref() == Some(&[7.0][..]));
     assert_eq!(backend.waveform_decodes.load(Ordering::SeqCst), 2);
 }
+
+#[test]
+fn turning_waveforms_off_skips_the_decode_and_on_decodes_the_loaded_track() {
+    let backend = MockBackend::new(Duration::from_secs(60));
+    let mut player = Player::new(Arc::new(backend.clone()));
+    player.set_waveform_enabled(false);
+
+    player.replace_and_play(vec![PathBuf::from("a.flac")], 0);
+    wait_until(&mut player, |p| p.current_path().is_some());
+    player.tick();
+    assert!(player.waveform().is_none());
+    assert_eq!(backend.waveform_decodes.load(Ordering::SeqCst), 0);
+
+    player.set_waveform_enabled(true);
+    wait_until(&mut player, |p| p.waveform().is_some());
+    assert_eq!(backend.waveform_decodes.load(Ordering::SeqCst), 1);
+
+    player.set_waveform_enabled(false);
+    assert!(player.waveform().is_none(), "off drops the overview");
+}

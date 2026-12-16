@@ -112,6 +112,9 @@ pub struct Player {
     last_tick: Option<Instant>,
     /// The loaded track's waveform overview (see [`Player::waveform`]).
     overview: overview::Overview,
+    /// Whether tracks get a waveform overview at all (see
+    /// [`Player::set_waveform_enabled`]).
+    waveform_enabled: bool,
 }
 
 impl Player {
@@ -138,6 +141,7 @@ impl Player {
             listen: ListenAccounting::new(),
             last_tick: None,
             overview: overview::Overview::default(),
+            waveform_enabled: true,
         }
     }
 
