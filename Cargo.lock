@@ -1183,6 +1183,7 @@ dependencies = [
  "embed-resource",
  "emusic-frontend-portable",
  "emusic-frontend-win32",
+ "emusic-frontend-winui",
  "emusic-ui",
  "png 0.18.1",
  "tracing",
@@ -1255,6 +1256,19 @@ dependencies = [
  "tracing-subscriber",
  "win32ui",
  "winshell",
+]
+
+[[package]]
+name = "emusic-frontend-winui"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "emusic-ui",
+ "emusic-winui",
+ "tracing",
+ "windows 0.62.2",
+ "windows-collections",
+ "windows-core 0.62.2",
 ]
 
 [[package]]
@@ -1452,6 +1466,17 @@ dependencies = [
  "toml",
  "tracing",
  "winshell",
+]
+
+[[package]]
+name = "emusic-winui"
+version = "0.1.0"
+dependencies = [
+ "thiserror 2.0.21",
+ "windows 0.62.2",
+ "windows-collections",
+ "windows-core 0.62.2",
+ "windows-numerics",
 ]
 
 [[package]]

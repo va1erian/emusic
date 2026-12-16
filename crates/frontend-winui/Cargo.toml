@@ -1,0 +1,17 @@
+[package]
+name = "emusic-frontend-winui"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+description = "Spike: a WinUI 3 (Windows App SDK) frontend over emusic-ui, for measuring size, memory and effort"
+
+# Windows-only, like `frontend-win32`: elsewhere the crate is an empty library.
+[target.'cfg(windows)'.dependencies]
+anyhow = "1"
+emusic-ui = { path = "../ui" }
+emusic-winui = { path = "../winui" }
+tracing = "0.1"
+windows = { version = "0.62", features = ["Foundation", "Foundation_Collections", "Graphics"] }
+windows-collections = "0.3"
+windows-core = "0.62"
