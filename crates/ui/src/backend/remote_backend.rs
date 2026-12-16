@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use emusic_client::{CredentialStore, RemoteClient, TrackCache};
@@ -120,6 +121,18 @@ impl AudioBackend for RemoteAudioBackend {
     fn set_sid_fallback_length(&self, length: Duration) {
         self.inner.set_sid_fallback_length(length);
     }
+
+    // Forwarded like `open`: without it the trait's default (no overview)
+    // applied to every track and the seek bar's waveform stayed flat. A
+    // remote track is already in the cache once it plays, so this reads it
+    // from there.
+    fn waveform(&self, path: &Path, cancel: &AtomicBool) -> Result<Option<Vec<f32>>, PlayerError> {
+        match self.materialise(path) {
+            Ok(Some(local)) => self.inner.waveform(&local, cancel),
+            Ok(None) => self.inner.waveform(path, cancel),
+            Err(message) => Err(PlayerError::ReadFailed(message)),
+        }
+    }
 }
 
 /// Splits `<root>/<server-id>/<track-id>.<ext>` into `(server-id, track-id)`.
@@ -145,8 +158,57 @@ fn parse_remote_path(path: &Path, root: &Path) -> Option<(String, String)> {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(windows)]
     use super::*;
+    use std::sync::Mutex;
+
+    /// A backend that records the path asked for an overview and returns a
+    /// fixed one; nothing else is called.
+    #[derive(Default)]
+    struct OverviewOnly {
+        asked: Mutex<Option<PathBuf>>,
+    }
+
+    impl AudioBackend for OverviewOnly {
+        fn open(&self, _path: &Path) -> Result<Box<dyn BackendChannel>, PlayerError> {
+            Err(PlayerError::ReadFailed("not used".into()))
+        }
+
+        fn set_tracker_resampling_quality(&self, _quality: u8) -> Result<(), PlayerError> {
+            Ok(())
+        }
+
+        fn waveform(
+            &self,
+            path: &Path,
+            _cancel: &AtomicBool,
+        ) -> Result<Option<Vec<f32>>, PlayerError> {
+            *self.asked.lock().expect("not poisoned") = Some(path.to_path_buf());
+            Ok(Some(vec![0.5, 1.0]))
+        }
+    }
+
+    #[test]
+    fn forwards_the_waveform_of_a_local_track() {
+        let root = std::env::temp_dir().join("emusic-remote-backend-waveform");
+        let inner = Arc::new(OverviewOnly::default());
+        let (tx, _rx) = std::sync::mpsc::channel();
+        let backend = RemoteAudioBackend::new(
+            Arc::clone(&inner) as Arc<dyn AudioBackend>,
+            TrackCache::with_root(root.join("cache")),
+            CredentialStore::with_dir(root.join("servers")),
+            RemoteRegistry::new(),
+            Updates::for_tests(tx),
+        );
+        let local = Path::new("song.flac");
+        let peaks = backend
+            .waveform(local, &AtomicBool::new(false))
+            .expect("forwarded");
+        assert_eq!(peaks, Some(vec![0.5, 1.0]));
+        assert_eq!(
+            inner.asked.lock().expect("not poisoned").as_deref(),
+            Some(local)
+        );
+    }
 
     // The literals below use Windows separators, which `Path` only splits on
     // Windows; the parser itself is portable (it walks `components`).
